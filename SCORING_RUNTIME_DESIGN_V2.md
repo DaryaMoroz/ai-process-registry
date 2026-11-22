@@ -189,7 +189,41 @@ Malformed node, неизвестный operator/selector/ref, conflicting AST fo
 
 Промежуточные rationals сериализуются normalized numerator/denominator в trace. Это representation, не новый scoring input и не разрешение fractional V1. Итоговые scores/counts/sums/ranges — integers; coverage=known_count/5 имеет точный decimal token. Presentation formatting не возвращается в scoring. Numeric profile/resource limits входят в engine identity; превышение даёт execution failure, не предполагаемый score.
 
-Основания: S:304–318,370–383; D:41–51,674–675. До implementation выбор codec подтверждается boundary/round-trip tests (OQ-T01). ADR предлагает способ соблюдения no-rounding, а не новые thresholds.
+Основания: S:304–318,370–383; D:41–51,674–675. Выбор codec утверждён владельцем в numeric-profile-v1 (§6.4); boundary/round-trip tests остаются обязательной проверкой реализации. ADR задаёт способ соблюдения no-rounding, а не новые thresholds.
+
+### 6.4. numeric-profile-v1 — утверждённое решение OQ-T01
+
+**OQ-T01: CLOSED — DESIGN ONLY.** Основание: явное утверждение владельцем проекта предложенного numeric-profile-v1 в текущем DOC-SYNC задании. Runtime tests / runtime conformance: **NOT_YET_COMPLETED**. Версия документа 0.1 и статус APPROVED сохраняются; FROZEN не присваивается. Это конкретизация ADR-04 без изменения архитектуры, scoring rules, thresholds, evidence или units. Реализация B1/B2 данным решением не выполняется.
+
+Выбран Decimal codec → rational IR на native BigInt без сторонней arithmetic-библиотеки. Binary64 с epsilon не обеспечивает точные нормативные сравнения; decimal с фиксированной precision требует округления периодических дробей и потому не заменяет rational IR.
+
+**Decimal codec.** Грамматика входного numeric token: `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`. Разбор знака, цифр и exponent непосредственно из токена без промежуточного Number/parseFloat. Представление: coefficient:bigint × 10^exponent10. Конечные нули coefficient удаляются с увеличением exponent; ноль, включая -0, нормализуется в (0,0). Canonical token: coefficient с `e<exponent>`, если exponent ненулевой. Примеры: 1.20→12e-1, 100→1e2, 0.10→1e-1. Raw token сохраняется отдельно для provenance. Integer проверяется по математической целочисленности: 1.0 целое, 1.5 нет.
+
+YAML numeric values читаются из AST scalar source/range исходного текста, не из готового JS-number Scalar.value. Quoted numeric string, bool, NaN/Infinity, hex/octal не coercятся в scoring number. Для уже существующего upstream binary64: capture конечного значения через shortest-round-trip decimal token с provenance binary64_capture; утраченная upstream точность не восстанавливается, 0.1+0.2 остаётся 0.30000000000000004. Новые exact interfaces передают исходные decimal tokens.
+
+**Rational IR.** Пара n:bigint/d:bigint, d>0, gcd(abs(n),d)=1; zero=0/1. Decimal переводится точно. Add/subtract/multiply/divide, comparisons, min/max/sum выполняются точно, с сокращением общих множителей перед умножением; epsilon/rounding/clamp отсутствуют. Count — целое. Strict_min сохраняет approved completeness/null semantics. Нулевой denominator REQUIRED coverage даёт нормативный F1=null с причиной; иное непредусмотренное division-by-zero в плане — execution/invariant failure, не Infinity. Numeric kernel не обходит типы, evidence или units.
+
+**Wire boundaries.** Decimal: `{"kind":"decimal","token":"12e-1"}`; rational: `{"kind":"rational","numerator":"100","denominator":"3"}`. Это явные transport codecs declared numeric fields, не разрешение строк вместо number. Обычный fact value "1.2" не numeric input. Rational разрешён для внутренних Derived results/snapshots/trace, не для ввода "1/3" как raw fact и не для обхода зарегистрированных derivations. BigInt напрямую не сериализуется; numerator/denominator — canonical integer strings с проверкой знака, denominator, сокращённости и лимитов. Scores/counts/axis sums/ranges допускают JSON integers; coverage использует exact decimal codec. Display rounding не возвращается в scoring/hash.
+
+**Технические лимиты первого профиля:**
+
+| Объект | Лимит |
+|---|---:|
+| Numeric input token | 256 ASCII bytes |
+| Mantissa до нормализации | 128 цифр |
+| Исходный и нормализованный exponent | −1024..+1024 |
+| Numerator, denominator и временные BigInt | каждый 16 384 bits |
+| YAML config | 1 MiB; depth64; 50 000 AST nodes |
+| Input snapshot | 16 MiB; depth64; 100 000 nodes |
+| Одна collection | 10 000 items |
+| Evaluation | 1 000 000 шагов |
+| Structured trace | 64 MiB |
+
+Шаг — каждый IR-node visit, collection-item visit и итерация GCD. Размер BigInt проверяется до выделения потенциально превышающего лимит результата. Порядок обхода и счётчики фиксируются профилем. Эти ограничения технические, не новые domain limits процесса. Превышение при config loading — load-blocking resource diagnostic; при capture/evaluation — explicit failure попытки без normal result publication. Ни score, ни process-null, ни rounding/clamp не подставляются. Profile/limits входят в identities snapshot/replay; изменение лимитов требует новой profile identity. Wall-clock timeout может остановить worker как operational failure и не выбирает scoring outcome.
+
+**Будущие обязательные boundary/round-trip tests:** decode(encode(x))=x и byte-identical повторная canonical serialization; 1.20/12e-1/0.120e1 дают одно число с сохранением raw provenance; exact token 9007199254740993 не меняется; 1/3×100=100/3 без approximation. Проверяются все frozen boundaries и threshold±1e-30; V1 zero/fraction, V2 zero и 2.5×4=10; bool/string/NaN/Infinity/malformed exponent rejection; каждый resource limit ровно на границе и на единицу выше без score/null при превышении; binary64_capture replay; identical invocation и independent collection permutation invariance. Это требования к реализации, не выполненные тесты.
+
+**Влияние на B1/B2 и PASS/BLOCKED:** design choice утверждён, OQ-T01 закрыт только на уровне design. B1 отвечает за exact YAML capture/codec/parser limits и round-trip tests; B2 — exact types/domains/bounds, numeric bindings и отсутствие обхода schema/evidence через wire codec. Arithmetic execution проверяется далее в C1/engine; runtime conformance — отдельный gate. B1/B2 PASS требуют соответствующих реализованных checks/tests; BLOCKED при потере токена без explicit binary64_capture, silent rounding/coercion, неразрешённой normative branch либо resource failure, замаскированном как scoring outcome. Approval профиля не означает implementation или production activation.
 
 ## 7. Runtime contracts
 
@@ -425,7 +459,7 @@ Oracle строится по S §20 и exact mappings S/D независимо �
 
 | ID | Evidence / вопрос | Влияние и условие снятия |
 |---|---|---|
-| OQ-T01 | D:41–51; Y:51–54; S:304,383: exact numbers/no rounding; ADR-04 ещё не проверен кодом | Технический вопрос, не normative gap. До B1/B2 выбрать decimal codec/rational IR/wire boundaries/resource limits; boundary/round-trip evidence. Silent rounding запрещён |
+| OQ-T01 — CLOSED (DESIGN ONLY) | D:41–51; Y:51–54; S:304,383; ADR-04 и утверждённый владельцем numeric-profile-v1 (§6.4) | Decimal codec/rational IR/wire boundaries/resource limits определены. B1/B2 реализуют профиль и проверки; runtime tests/conformance NOT_YET_COMPLETED. Silent rounding запрещён |
 | OQ-T02 | S:233,843–845; D:198,721: external diagnostics/main reason/issues naming не утверждены | Предложен set причин без главного reason. Для E принять public projection, без потери причин; raw engine не блокирует |
 | OQ-T03 | S:185,1024,1244; D:171: concrete policies/authority/UI/RBAC contracts — implementation inputs | C даёт schemas/enforcement; production требует проверенных bindings/source/policies и confirmation controls. Missing actual evidence→dependent null, не выдуманная роль |
 | OQ-T04 | S:1012–1024; D:658: нет physical v2 storage/API schema | Для E выбрать versioned store/transactions/migration/read model с сохранением v1.1; schema1 не считается готовой v2 |
