@@ -124,6 +124,19 @@ Binder — логический модуль между integration и engine. E
 
 Schema-aware decoding: без string→number/bool, timestamp→Date, case normalization/defaults. Version — exact string; bool не number; NaN/Infinity запрещены. Literal null и отсутствующий selector различимы. Mapping keys уникальны и строковые; только own-property lookup без prototype traversal. PK подтверждает доступный yaml parser, но достаточность v2 schema проверяется будущими тестами, а не предполагается.
 
+#### 5.1.1. score-key-v1 — owner clarification, 2026-11-23 (APPROVED)
+
+The owner's FIX + IMPLEMENT B1/B2 decision of 2026-11-23 authorizes one exception to string mapping keys: canonical plain YAML integer tokens `1`, `2`, `3`, `4`, `5` at exactly these AST paths:
+
+- `/derivations/rules/DERIVE_F1_READINESS_v2.0/definition/output_level_from_score`;
+- `/derivations/rules/DERIVE_F3_VALIDATION_REQUIREMENT_v2.0/definition/output_level_from_min_score`.
+
+Before constructing any JS mapping, validate all original AST pairs and uniqueness of their resulting string keys. Reject original duplicates and numeric/string collisions in either order, complex/bool/null keys and unsupported numeric spellings. Only after all key checks succeed may these integer AST scalars become string keys. This exception excludes `1.0`, `1e0`, `+1`, `01`, hex/octal and explicitly tagged numbers. Other maps remain string-key-only. Quoted string keys remain strings and must not collide with normalized keys. Capture retains original token/range and the normalization policy identity.
+
+The supplied TARGETED ANALYSIS confirms all 10 score-to-enum pairs against frozen S/Y: F1 `5 READY`, `4 MINOR_PREPARATION`, `3 MODERATE_PREPARATION`, `2 MAJOR_PREPARATION`, `1 UNUSABLE`; F3 `5 NONE`, `4 CONFIRMATORY_TEST`, `3 BOUNDED_POC`, `2 CRITICAL_POC`, `1 R_AND_D`. B2 must preserve these exact tables.
+
+Frozen YAML bytes, canonical digest and package identity are unchanged. The technical loader identity advances to `loader-profile-v2` with `score-key-v1`; numeric-profile-v1 is unchanged. Approval applies only to this clarification, not implementation/conformance or activation. Runtime v1.1 remains ACTIVE and Methodology v2 FUTURE_NOT_ACTIVE.
+
 ### 5.2. Статические фазы
 
 Diagnostics сортируются phase→JSON pointer→code→rule_id. Независимые ошибки собираются; dependent checks invalid subtree прекращаются. Частично валидный config не публикуется.
@@ -161,6 +174,20 @@ Binding catalog — обязательный будущий технически
 - Если meaning clause нормативно не определён, NORMATIVE_GAP блокирует зависимый package до решения владельца. Frozen YAML/spec не исправляются в implementation ради удобства.
 
 Основания: Y:68–198,589–620; D:53–59,629–658.
+
+### 6.1.1. gate-outcome-compat-v1 - owner clarification, 2026-11-23 (APPROVED)
+
+The owner's explicit continuation decision authorizes limited compatibility lowering only for `/criteria/F1/rules/F1_REQUIREMENT_GATE_v2.0`, `/criteria/F2/rules/F2_REQUIREMENT_GATE_v2.0`, and `/criteria/F3/rules/F3_REQUIREMENT_GATE_v2.0`. This resolves B2-OUT-01 at the representation-contract level; implementation/test acceptance remains separate. It does not grant new approval/freeze to the entire document or alter frozen scoring semantics.
+
+The compiler must verify the complete exact source rule: rule ID/path/kind, S references, input refs, empty preconditions, ordered two-row table, each status selector/literal, inherited empty bindings to the same criterion's CONFIRMED_NOT_REQUIRED rule, exact EVALUATE_REQUIRED continuation token, explicit otherwise null, source output.type=score_or_null and absence dependency. Missing/extra/altered fields, unknown signals, unauthorized paths or other GATE rules fail closed.
+
+Effective internal type: `ABSENCE_SCORE_5 | CONTINUE_REQUIRED | INSUFFICIENT`, identified as `gate-outcome-compat-v1`. Source `output.type`, full source bytes/digest, pointers and S refs remain archived alongside the effective IR type and lowering identity. Frozen YAML and package identity are unchanged; no global widening of score_or_null or generic string/numeric coercion is allowed.
+
+The absence branch still calls its referenced absence rule: only its validated 5 becomes ABSENCE_SCORE_5; null becomes INSUFFICIENT; any other result fails closed. Lowering does not assert evidence/eligibility itself. REQUIRED becomes CONTINUE_REQUIRED and otherwise null becomes INSUFFICIENT. CONTINUE_REQUIRED is not a score, minimum, numeric zero, null, or proof of absence.
+
+At the existing F1/F2/F3 root consumer sites, `is_null(gate_result)` lowers to an INSUFFICIENT variant test, and `eq(gate_result,5)` to an ABSENCE_SCORE_5 variant test. These are typed discriminant checks, not incompatible scalar comparisons. CONTINUE_REQUIRED matches neither and proceeds through the original remaining ordered rows, mandatory-input/unknown/conflict/criticality/completeness checks and component rules. All source row order is retained, including F1's conflict row before its absence-score return. Root criterion output remains score_or_null.
+
+B2 emits static IR and the binding/evaluation schedule only. Runtime evidence evaluation/scoring stays in separately authorized C1/C2; conformance, integration and activation are not performed by this clarification. Regression and negative tests must establish exact allowlist/shape, all three outcomes, guarded absence handling, source provenance, consumer tests/order, and fail-closed behavior outside the exception.
 
 ### 6.2. Truth/null/conditions
 
