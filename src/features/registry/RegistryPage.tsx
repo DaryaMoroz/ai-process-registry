@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api as defaultApi, errorMessage, type Api } from "@/shared/api";
 import type { RegistryProcessingView } from "@/shared/contracts";
@@ -7,8 +8,11 @@ import { Alert, Card } from "@/shared/ui";
 import { SourceDrawer } from "@/features/source/SourceDrawer";
 import { ProcessSelection, RegistryFileSummary, RegistryIssues, RegistryUpload, RegistryValidationSummary, SheetSelection } from "./components";
 
-const sessionKey = "registry-slice-current-upload";
-export function RegistryPage({ api = defaultApi }: { api?: Api }) {
+export function RegistryPage({ api = defaultApi, fixture }: {
+  api?: Api;
+  fixture?: { sessionKey: string; entry: (registry: RegistryProcessingView) => string | null };
+}) {
+  const sessionKey = fixture?.sessionKey ?? "registry-slice-current-upload";
   const [registry, setRegistry] = useState<RegistryProcessingView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +29,7 @@ export function RegistryPage({ api = defaultApi }: { api?: Api }) {
     const id = sessionStorage.getItem(sessionKey);
     if (id) api.readRegistry(id).then(result => { if (current(ticket)) setRegistry(result); }).catch(() => { if (current(ticket)) sessionStorage.removeItem(sessionKey); });
     return () => { mounted.current = false; requestEpoch.current++; };
-  }, [api]);
+  }, [api, sessionKey]);
   useEffect(() => {
     if (!registry || registry.state !== "READING" || !registry.processingRunId) return;
     const ticket = epoch.current;
@@ -67,12 +71,13 @@ export function RegistryPage({ api = defaultApi }: { api?: Api }) {
     } catch (e) { if (current(ticket)) setError(errorMessage(e)); }
     finally { if (current(ticket)) setBusy(false); }
   };
-  return <div className="registry-page"><header className="page-heading"><p className="eyebrow">Анализ реестра процессов</p><h1>Загрузка реестра</h1><p>Загрузите Excel, выберите лист и откройте процесс для первичной оценки.</p></header>
+  const entry = registry && fixture?.entry(registry);
+  return <div className="registry-page"><header className="page-heading"><p className="eyebrow">Анализ реестра процессов</p><h1>Загрузка реестра</h1><p>{fixture ? "Выберите файл Excel, чтобы открыть демонстрационные данные." : "Загрузите Excel, выберите лист и откройте процесс для первичной оценки."}</p></header>
     <RegistryUpload busy={busy} onFile={upload} />
     {error && <Alert retry={registry ? () => select(registry, registry.selectedSheet) : undefined}>{error}</Alert>}
     {registry && <><Card><RegistryFileSummary registry={registry} /><SheetSelection registry={registry} onSelect={sheet => select(registry, sheet)} /><RegistryValidationSummary registry={registry} retry={() => select(registry, registry.selectedSheet)} />
       {registry.state !== "READING" && <details className="registry-issues" open={registry.state === "ERROR"}><summary>Качество данных · {registry.issues.length}</summary><RegistryIssues issues={registry.issues} onSource={setSource} /></details>}
-    </Card><ProcessSelection registry={registry} selected={selected} onSelect={setSelected} /></>}
+    </Card>{fixture ? (entry && <Link className="button button-primary" href={entry}>Открыть процессы</Link>) : <ProcessSelection registry={registry} selected={selected} onSelect={setSelected} />}</>}
     {source && <SourceDrawer key={source} sourceReferenceId={source} onClose={() => setSource(null)} api={api} />}
   </div>;
 }
