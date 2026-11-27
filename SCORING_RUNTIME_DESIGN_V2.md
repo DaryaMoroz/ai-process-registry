@@ -189,6 +189,26 @@ At the existing F1/F2/F3 root consumer sites, `is_null(gate_result)` lowers to a
 
 B2 emits static IR and the binding/evaluation schedule only. Runtime evidence evaluation/scoring stays in separately authorized C1/C2; conformance, integration and activation are not performed by this clarification. Regression and negative tests must establish exact allowlist/shape, all three outcomes, guarded absence handling, source provenance, consumer tests/order, and fail-closed behavior outside the exception.
 
+### 6.1.2. confirmation-eligibility-outcome-v1 — уточнение владельца от 2026-11-23 (APPROVED)
+
+Для `/confirmation_policy/rules/CONFIRMATION_ELIGIBILITY_v2.0` разрешено точечное преобразование только на выходе правила: `TRUE → true`, `FALSE → false`, `UNKNOWN → false`. В выбранных ветках `HUMAN_CONFIRMATION` и `AUTHORITATIVE_SOURCE_ATTESTATION` оператор `all` сохраняет трёхзначную семантику §6.2. К моменту свёртки каждый обязательный предикат представлен отдельным результатом, включая `UNKNOWN` при недостаточном основании.
+
+Trace сохраняет исходную truth, basis и выбранную ветку, результаты предикатов, причины, ссылки на использованное evidence, YAML pointers и spec refs. Возвращаемый `false` означает недопуск. Он не является опровержением proposition. Преобразование не применяется к другим правилам или операндам.
+
+Общий статус документа и frozen package не меняются. Уточнение не означает приёмку C1, runtime conformance или активацию.
+
+### 6.1.3. Human branch role groups — решение по делегированию владельца
+
+В режиме AUTHORITATIVE_SOURCE_OR_ROLE при выбранном HUMAN_CONFIRMATION должны быть удовлетворены все объявленные role_groups. Внутри каждой группы достаточно одной допустимой роли с отдельным eligible binding. При distinct_actor_required=true нужны разные акторы, при false один актор может покрыть несколько групп через отдельные bindings. Если допуск обязательного подтверждения не доказан, policy gate не даёт положительного результата и сохраняет исходные причины. Source branch проверяется по своим условиям. Общий approval/freeze и frozen package не меняются.
+
+### 6.1.4. F1 critical analysis relevance — owner clarification, 2026-11-26 (APPROVED)
+
+The versioned relevance qualification is bound to the current hypothesis, assessment scope, required universe, criticality, availability, owner and substitute/remediation review evidence. Its proposition, confirmation, qualification, evidence and context versions are retained in trace. The projections context.critical_analysis_can_affect_result, critical_analysis_unknown_can_change_result and critical_analysis_complete are computed from that same qualified closure. UNKNOWN relevance does not remove a potentially mandatory review.
+
+critical_analysis_complete is TRUE only when the required analysis and reviews are proved complete; unsupported completeness is UNKNOWN. critical_analysis_unknown_can_change_result is TRUE when unresolved criticality, availability or substitutes can affect the branch; unestablished relevance remains UNKNOWN. Confirmed viable substitute prevents the no-substitute predicate for its own need and leaves the other mandatory needs in scope.
+
+Affecting conflict and mandatory unknowns precede the critical override. An incomplete review cannot become complete because a known component minimum is 1. All applicable reasons and original UNKNOWN values remain in trace. This clarification does not change frozen methodology, the frozen YAML, or the document's general approval/freeze status.
+
 ### 6.2. Truth/null/conditions
 
 | Конструкция | Семантика |
