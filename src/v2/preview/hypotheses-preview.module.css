@@ -1,0 +1,46 @@
+/* S-04 only; reuse the S-02 frame and S-03 context/tabs. */
+.page { display: grid; gap: 14px; min-width: 0; padding-bottom: 16px; }
+.heading h1 { font-size: 25px; line-height: 1.25; font-weight: 700; margin-bottom: 4px; }
+.subtle { color: var(--s01-muted, #34496b); font-size: 12px; overflow-wrap: anywhere; }
+.contextCard { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(120px, .78fr) minmax(100px, .7fr) minmax(140px, 1fr) minmax(180px, 1fr); align-items: center; gap: 15px; padding: 12px 15px; background: #fff; border: 1px solid var(--s01-border); border-radius: 8px; }
+.contextCard h3 { font-size: 12px; font-weight: 700; margin-bottom: 5px; }
+.process { display: flex; gap: 13px; align-items: center; min-width: 0; }
+.process h2 { font-size: 19px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; margin-bottom: 5px; }
+.processIcon { display: grid; place-items: center; width: 48px; height: 48px; background: #e8f0fd; color: var(--s01-blue); border-radius: 8px; flex-shrink: 0; }
+.contextValue, .contextStage { border-left: 1px solid var(--s01-border); padding-left: 15px; align-self: stretch; min-width: 0; }
+.contextValue .score { color: var(--s01-blue); font-size: 24px; }
+.contextActions { display: grid; gap: 8px; }
+.contextActions :global(.button) { font-size: 11px; padding: 7px 8px; white-space: normal; text-align: center; }
+.signals { align-self: start; }
+.list { border: 1px solid var(--s01-border); border-radius: 8px; background: #fff; min-width: 0; overflow: hidden; }
+.toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 12px; border-bottom: 1px solid var(--s01-border); }
+.toolbar > :global(.button) { flex-shrink: 0; }
+.page :global(.button-primary):not(:disabled) { background: var(--s01-blue); color: #fff; }
+.toolbar select { width: auto; max-width: 185px; min-width: 125px; padding: 7px 10px; font-size: 12px; border-color: #cbd6e6; }
+.toolbar select:disabled { color: #6a778c; cursor: not-allowed; }
+.search { display: flex; gap: 8px; align-items: center; border: 1px solid #cbd6e6; border-radius: 6px; padding: 7px 10px; min-width: 180px; flex: 1 1 200px; max-width: 320px; margin-left: auto; color: var(--s01-muted); }
+.search input { width: 100%; min-width: 0; border: 0; background: transparent; font-size: 12px; color: var(--s01-text); }
+.table { width: 100%; min-width: 910px; border-collapse: collapse; font-size: 12px; }
+.table :is(th,td) { text-align: left; vertical-align: middle; padding: 12px 9px; border-bottom: 1px solid var(--s01-border); }
+.table thead th { background: #edf1f7; font-size: 11px; font-weight: 700; }
+.table tbody th { width: 25%; font-weight: 500; overflow-wrap: anywhere; }
+.table tbody th strong { font-size: 13px; font-weight: 700; }
+.table tbody th p { margin-top: 3px; }
+.table tbody tr:hover { background: #f7faff; }
+.table :global(.button) { padding: 7px 9px; font-size: 11px; white-space: nowrap; }
+.id { display: inline-block; padding: 3px 6px; background: #e9eef5; border-radius: 5px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.status { display: inline-flex; gap: 5px; align-items: center; padding: 4px 7px; background: #e8edf4; color: #34445d; border-radius: 6px; font-size: 11px; font-weight: 600; }
+.status[data-tone="blue"] { background: #dceaff; color: #0051d6; }
+.blocker { display: block; margin-top: 4px; color: #ab2432; font-size: 11px; }
+.score { display: block; color: #152849; font-size: 18px; font-weight: 700; line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.score small { font-size: 13px; font-weight: 500; color: var(--s01-muted); }
+.identifier { display: block; max-width: 160px; overflow-wrap: anywhere; color: var(--s01-muted); font-size: 10px; margin-top: 3px; }
+.coverage { display: grid; gap: 4px; width: 88px; max-width: 100%; font-variant-numeric: tabular-nums; }
+.track { height: 7px; background: #d7dde7; border-radius: 5px; overflow: hidden; }
+.track > span { display: block; height: 100%; border-radius: 5px; background: #169c4b; }
+.contextValue .track > span { background: var(--s01-blue); }
+.footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px; font-size: 11px; color: var(--s01-muted); }
+.empty { padding: 26px 12px !important; text-align: center !important; color: var(--s01-muted); }
+@media (max-width: 1200px) { .contextCard { grid-template-columns: minmax(0, 1.4fr) minmax(120px, 1fr) minmax(120px, 1fr); } .contextActions { grid-column: 2 / -1; grid-template-columns: 1fr 1fr; } }
+@media (max-width: 760px) { .contextCard { grid-template-columns: 1fr 1fr; } .process, .contextActions { grid-column: 1 / -1; } .contextValue { border: 0; padding-left: 0; } .contextStage { padding-left: 8px; } .search { max-width: none; margin-left: 0; } }
+@media (max-width: 480px) { .contextCard { grid-template-columns: 1fr; } .contextStage { border: 0; padding-left: 0; } .contextActions { grid-template-columns: 1fr; } }

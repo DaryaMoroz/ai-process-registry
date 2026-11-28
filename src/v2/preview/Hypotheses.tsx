@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ChevronRight, ExternalLink, Plus, Search, Workflow } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "@/shared/api";
 import { Alert, Badge, Button, Card, Drawer, Skeleton } from "@/shared/ui";
@@ -8,6 +9,9 @@ import { feasibilityNames, type FeasibilityFact, type FeasibilityInput, type Fea
 import { PreviewShell, request, useRead, ValuePrimary } from "./Preview";
 import layout from "../workspace/workspace.module.css";
 import styles from "./preview.module.css";
+import { PreviewFrame } from "./PreviewFrame";
+import op from "./opportunity-preview.module.css";
+import hyp from "./hypotheses-preview.module.css";
 
 const listHref = (id: string) => "/processes/" + id + "/hypotheses";
 const scopeLabels = {
@@ -34,43 +38,106 @@ const criterionLabel = (id: string) => feasibilityNames[id as keyof typeof feasi
 const inputLabel = (pointer: string) => pointer.split("/").at(-1);
 const values = (form: HTMLFormElement) => Object.fromEntries(new FormData(form));
 
+type HypothesisRow = HypothesisWorkspace["hypotheses"][number];
+
+function assessmentAvailability(item: HypothesisRow) {
+  if (!item.scope) return "no-scope";
+  if (!item.result) return "no-result";
+  return "saved";
+}
+const availabilityLabels: Record<string, string> = {
+  "no-scope": "Границы не заданы", "no-result": "Нет расчёта", saved: "Расчёт сохранён",
+};
+
+function SavedScore({ result, scope }: { result: HypothesisRow["result"] | HypothesisWorkspace["opportunity"]["value"]; scope?: HypothesisRow["scope"] }) {
+  const aggregate = result?.compatibility === "COMPATIBLE" ? result.aggregate : null;
+  return <><strong className={hyp.score}>{aggregate?.knownCount ? aggregate.fullScore ?? aggregate.range.join("–") : "—"} <small>/ 25</small></strong>
+    <small className={hyp.subtle}>{!result ? "Расчёт отсутствует" : result.compatibility !== "COMPATIBLE" ? "Агрегирование недоступно" : aggregate?.knownCount ? "Сохранённый результат" : "Недостаточно данных"}</small>
+    {scope && <small className={hyp.identifier} title={scope.id}>Scope: {scope.id}</small>}</>;
+}
+
+function Coverage({ value }: { value: number | null | undefined }) {
+  if (value == null) return <span className={hyp.subtle}>—</span>;
+  const percent = new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 1 }).format(value);
+  return <div className={hyp.coverage}><span>{percent}</span><div className={hyp.track} role="progressbar" aria-label="Покрытие оценки" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value * 100}><span style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} /></div></div>;
+}
+
 export function PreviewHypotheses({ processId }: { processId: string }) {
   const read = useRead(() => request<HypothesisWorkspace>("ReadHypotheses", { processId }), processId);
   const [latest, setLatest] = useState<HypothesisWorkspace>();
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [search, setSearch] = useState("");
+  const [availability, setAvailability] = useState("all");
+  const [version, setVersion] = useState("all");
   const view = latest ?? read.data;
+  const opportunity = view?.opportunity;
+  const registry = opportunity?.process.sourceRegistry;
+  const processHref = "/processes/" + encodeURIComponent(processId);
+  const queueHref = registry ? "/processes?registryVersion=" + encodeURIComponent(registry.registryVersionId) : "/processes";
+  const versions = [...new Set(view?.hypotheses.map(item => item.version) ?? [])];
+  const query = search.trim().toLocaleLowerCase("ru");
+  const rows = view?.hypotheses.filter(item => (availability === "all" || assessmentAvailability(item) === availability)
+    && (version === "all" || item.version === version)
+    && [item.title, item.description, item.id].join(" ").toLocaleLowerCase("ru").includes(query)) ?? [];
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setBusy(true); setError(undefined);
     try {
       setLatest(await request("CreateHypothesis", { processId, ...values(event.currentTarget) }));
-      setCreating(false);
+      setCreating(false); setSearch(""); setAvailability("all"); setVersion("all");
     } catch (failure) { setError(errorMessage(failure)); }
     finally { setBusy(false); }
   }
-  return <PreviewShell active="processes" registry={view?.opportunity.process.sourceRegistry.registryVersionId}>
-    <Link href={"/processes/" + processId}>← Возможности процесса</Link>
-    {read.error ? <Alert retry={read.retry}>{read.error}</Alert> : !view ? <Skeleton /> : <>
-      <header className={layout.pageHeader}><div><p>{view.opportunity.process.processName}</p><h1>Гипотезы процесса</h1></div>
-        <Button onClick={() => { setError(undefined); setCreating(true); }}>Создать гипотезу</Button></header>
-      <Card>{view.opportunity.value ? <ValuePrimary result={view.opportunity.value} /> : <><h2>VALUE процесса</h2><p>Расчёт ещё не запрошен.</p></>}</Card>
-      <Card><h2>Варианты улучшения</h2>{view.hypotheses.length ? <div className={layout.tableScroll}><table className={styles.criteria}>
-        <thead><tr><th scope="col">Гипотеза</th><th scope="col">Оценка</th><th scope="col">Действие</th></tr></thead>
-        <tbody>{view.hypotheses.map(item => <tr key={item.id}><th scope="row">{item.title}</th>
-          <td>{item.result ? item.result.criteria.filter(criterion => criterion.score !== null).length + " из 5 критериев" : item.scope ? "Ещё не рассчитана" : "Границы не заданы"}</td>
-          <td><Link href={listHref(processId) + "/" + item.id}>Открыть оценку</Link></td></tr>)}</tbody>
-      </table></div> : <p>Гипотез пока нет.</p>}</Card>
-    </>}
+  return <PreviewFrame active="processes" processesHref={queueHref}>
+    <div className={hyp.page}>
+      <div className={op.context}><nav aria-label="Путь"><Link href={queueHref}>Процессы</Link><ChevronRight size={13} aria-hidden="true" />
+        <Link href={processHref}>{opportunity?.process.processName ?? "Процесс"}</Link><ChevronRight size={13} aria-hidden="true" /><span aria-current="page">Гипотезы</span></nav></div>
+      <header className={hyp.heading}><h1>Гипотезы улучшения</h1><p className={hyp.subtle}>Рабочее пространство: варианты улучшения процесса и их оценка реализуемости (FEASIBILITY).</p></header>
+      {read.error ? <Alert retry={read.retry}>{read.error}</Alert> : !view || !opportunity || !registry ? <Skeleton /> : <>
+        <section className={hyp.contextCard} aria-label="Контекст процесса">
+          <div className={hyp.process}><span className={hyp.processIcon}><Workflow size={26} aria-hidden="true" /></span><div><h2>{opportunity.process.processName}</h2>
+            <p className={hyp.subtle}>ID: {registry.officialProcessCode ?? opportunity.process.processId}</p><p className={hyp.subtle}>Владелец: {opportunity.owner ?? "Не указан"}</p></div></div>
+          <div className={hyp.contextValue}><h3>VALUE (процесс)</h3><SavedScore result={opportunity.value} />
+            <Coverage value={opportunity.value?.compatibility === "COMPATIBLE" ? opportunity.value.aggregate?.coverage : null} /></div>
+          <div className={hyp.contextStage}><h3>Стадия оценки</h3><span className={hyp.status} data-tone="blue">{opportunity.value?.stage ? evidenceStages[opportunity.value.stage] ?? opportunity.value.stage : "Не указана"}</span></div>
+          <div className={hyp.signals}><h3>Сигналы возможностей</h3><p className={hyp.subtle}>Не предоставляются текущим API.</p></div>
+          <div className={hyp.contextActions}><Link className={`button button-secondary ${op.outline}`} href={processHref}>Открыть карточку процесса <ExternalLink size={14} aria-hidden="true" /></Link>
+            <Button variant="secondary" disabled title="Интервью пока недоступно в Preview">К интервью</Button></div>
+        </section>
+        <nav className={op.tabs} aria-label="Разделы гипотез"><button type="button" aria-pressed="true">Гипотезы ({view.hypotheses.length})</button>
+          <span aria-disabled="true" title="Сравнение оценок пока недоступно в API">Оценка и сравнение</span><span aria-disabled="true" title="Общая история гипотез пока недоступна в API">История изменений</span></nav>
+        <section className={hyp.list} aria-label="Список гипотез">
+          <div className={hyp.toolbar}><Button aria-label="Создать гипотезу" onClick={() => { setError(undefined); setCreating(true); }}><Plus size={16} aria-hidden="true" />Добавить гипотезу</Button>
+            <select aria-label="Состояние расчёта" value={availability} onChange={event => setAvailability(event.target.value)}><option value="all">Все состояния</option>{Object.entries(availabilityLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+            <select aria-label="Паттерн" disabled title="Источник паттерна не предоставляется API"><option>Все паттерны</option></select>
+            <select aria-label="Версия" value={version} onChange={event => setVersion(event.target.value)}><option value="all">Все версии</option>{versions.map(id => <option key={id} value={id}>{id.slice(0, 8)}</option>)}</select>
+            <label className={hyp.search}><Search size={16} aria-hidden="true" /><input type="search" aria-label="Поиск гипотез" placeholder="Поиск по названию или ID…" value={search} onChange={event => setSearch(event.target.value)} /></label></div>
+          <div className={op.tableScroll}><table className={hyp.table}><thead><tr><th scope="col">ID</th><th scope="col">Гипотеза улучшения</th><th scope="col">Pattern (источник)</th><th scope="col">Версия</th><th scope="col">Статус оценки</th><th scope="col">Coverage</th><th scope="col">FEASIBILITY (предпросмотр)</th><th scope="col">Действия</th></tr></thead>
+            <tbody>{rows.map(item => { const state = assessmentAvailability(item); const result = item.scope ? item.result : null;
+              const aggregate = result?.compatibility === "COMPATIBLE" ? result.aggregate : null;
+              return <tr key={item.id}><td><span className={hyp.id} title={item.id}>{item.id.slice(0, 8)}</span></td>
+                <th scope="row"><strong>{item.title}</strong><p className={hyp.subtle}>{item.description}</p></th><td className={hyp.subtle}>Не указан</td>
+                <td><span className={hyp.id} title={item.version}>{item.version.slice(0, 8)}</span></td>
+                <td><span className={hyp.status} data-tone={state === "saved" ? "blue" : "neutral"}>{availabilityLabels[state]}</span>
+                  {result?.blockers.some(blocker => blocker.status === "CONFIRMED") && <small className={hyp.blocker}>Blocker в сохранённой оценке</small>}</td>
+                <td><Coverage value={aggregate?.coverage} /></td><td><SavedScore result={result} scope={item.scope} /></td>
+                <td><Link aria-label="Открыть оценку" className={`button ${state === "no-scope" ? "button-primary" : "button-secondary " + op.outline}`} href={listHref(processId) + "/" + encodeURIComponent(item.id)}>{state === "no-scope" ? "Оценить" : state === "no-result" ? "Продолжить" : "Открыть оценку"}</Link></td></tr>;
+            })}{rows.length === 0 && <tr><td colSpan={8} className={hyp.empty}>{view.hypotheses.length ? "Нет гипотез по выбранным фильтрам." : "Гипотез пока нет. Добавьте вариант улучшения."}</td></tr>}</tbody>
+          </table></div><footer className={hyp.footer}><span>Показано {rows.length} из {view.hypotheses.length}</span><span>Результаты сохранённых расчётов. Актуальность проверяется в карточке оценки.</span></footer>
+        </section>
+      </>}
+    </div>
     {creating && <Drawer title="Создать гипотезу" onClose={() => { if (!busy) setCreating(false); }}>
       {error && <Alert>{error}</Alert>}
       <form className={styles.form} onSubmit={create}><label>Название<input name="title" maxLength={200} required /></label>
         <label>Описание<textarea name="description" maxLength={2500} required /></label>
+        <p className={hyp.subtle}>Ручное создание. Выбор из библиотеки паттернов пока недоступен.</p>
         <Button type="submit" disabled={busy}>Сохранить гипотезу</Button></form>
     </Drawer>}
-  </PreviewShell>;
+  </PreviewFrame>;
 }
 
 function ScopeForm({ scope, onSave, busy }: { scope: Scope | null; onSave: (data: Record<string, unknown>) => void; busy: boolean }) {
