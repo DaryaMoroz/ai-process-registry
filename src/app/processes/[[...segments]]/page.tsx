@@ -2,13 +2,14 @@ import { fixtureEntry } from "@/v2/entry";
 import type { Query } from "@/v2/routes";
 import { notFound } from "next/navigation";
 import { previewEnabled } from "@/v2/preview/contract";
-import { PreviewOpportunity, PreviewWorkspace } from "@/v2/preview/Preview";
+import { PreviewOpportunity } from "@/v2/preview/Preview";
+import { ProcessWorkspacePreview } from "@/v2/preview/ProcessWorkspacePreview";
 import { PreviewAssessment, PreviewHypotheses } from "@/v2/preview/Hypotheses";
 
 export default async function Page({ params, searchParams }: { params: Promise<{ segments?: string[] }>; searchParams: Promise<Query> }) {
   const [{ segments }, query] = await Promise.all([params, searchParams]);
   if (previewEnabled()) {
-    if (!segments?.length) return <PreviewWorkspace registry={typeof query.registryVersion === "string" ? query.registryVersion : null} />;
+    if (!segments?.length) return <ProcessWorkspacePreview key={typeof query.registryVersion === "string" ? query.registryVersion : "none"} registry={typeof query.registryVersion === "string" ? query.registryVersion : null} />;
     if (segments[1] === "hypotheses") {
       const [processId, , hypothesisId] = segments;
       if (segments.length === 2) return <PreviewHypotheses key={processId} processId={processId} />;

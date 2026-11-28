@@ -1,10 +1,25 @@
 import Link from "next/link";
-import { BarChart3, ChevronRight, ClipboardList, Clock, FileText, Files, LayoutList, Upload, Workflow } from "lucide-react";
+import { BarChart3, ChevronRight, ClipboardList, Clock, FileText, Files, LayoutList, Upload, Workflow, Download, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import styles from "./registry-preview.module.css";
+import workspace from "./workspace-preview.module.css";
 
-// Shared V2 visual frame; intentionally adopted by S-01 only in this change.
-export function PreviewFrame({ children, processesHref }: { children: ReactNode; processesHref: string | null }) {
+// Shared V2 Preview frame; S-01 retains its original navigation and layout.
+export function PreviewFrame({ children, processesHref, active = "registry" }: { children: ReactNode; processesHref: string | null; active?: "registry" | "processes" }) {
+  if (active === "processes") return <div className={`${styles.frame} ${workspace.frame}`}>
+    <aside className={`${styles.sidebar} ${workspace.sidebar}`}>
+      <Link href="/registry" className={styles.brand}><span className={styles.brandIcon}><LayoutList size={18} aria-hidden="true" /></span><span>Анализ процессов<small>Методика 2.0 · Preview</small></span></Link>
+      <nav aria-label="Основные разделы">
+        <Link href="/registry"><ClipboardList size={18} aria-hidden="true" />Реестр</Link>
+        <Link href={processesHref ?? "/processes"} aria-current="page" className={styles.activeItem}><Workflow size={18} aria-hidden="true" />Процессы</Link>
+        <span aria-disabled="true" title="Раздел пока недоступен в Preview"><FileText size={18} aria-hidden="true" />Интервью</span>
+        <span aria-disabled="true" title="Раздел пока недоступен в Preview"><BarChart3 size={18} aria-hidden="true" />Результаты</span>
+        <span aria-disabled="true" title="Экспорт пока недоступен в Preview"><Download size={18} aria-hidden="true" />Экспорт</span>
+      </nav>
+      <span className={workspace.settings} aria-disabled="true" title="Настройки пока недоступны"><Settings size={17} aria-hidden="true" />Настройки</span>
+    </aside>
+    <section className={workspace.main}>{children}</section>
+  </div>;
   return <div className={styles.frame}>
     <header className={styles.topbar}>
       <Link href="/registry" className={styles.brand}><span className={styles.brandIcon}><LayoutList size={18} aria-hidden="true" /></span>Анализ процессов</Link>
