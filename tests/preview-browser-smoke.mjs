@@ -85,7 +85,7 @@ try {
   await expect(page.getByRole("dialog").getByText("Тестовый замер", { exact: false })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "История", exact: true }).click();
-  await page.locator(`a[href$="baseline=${baseline.value.id}"]`).click();
+  await page.locator(`a[href*="baseline=${baseline.value.id}"]`).click();
   await expect(page.getByText("Исторический снимок")).toBeVisible();
   await expect(page.getByText("6–18", { exact: false }).first()).toBeVisible();
   await page.getByRole("link", { name: "Вернуться к текущему результату" }).click();
@@ -144,7 +144,7 @@ try {
   const feasibility = await calculation("Пересчитать FEASIBILITY", "CalculateFeasibility");
   assert.deepEqual(feasibility.hypothesis.result.criteria.map(item => item.score), [5, 5, 5, null, null]);
   await expect(page.getByText("Подтверждено отсутствие требования")).toHaveCount(3);
-  const suffix = page.url().split("/processes/")[1].split("/");
+  const suffix = new URL(page.url()).pathname.split("/processes/")[1].split("/");
   const [processId, , hypothesisId] = suffix;
   let revision = feasibility.revision;
   async function assessment(operation, payload = {}) {
@@ -279,11 +279,32 @@ try {
   await page.reload();
   await expect(page.getByRole("row", { name: /F5 · Измеримость эффекта/ }).getByText("Рассчитан")).toBeVisible();
   await page.getByRole("button", { name: "История", exact: true }).click();
-  await page.locator(`a[href$="snapshot=${empty.hypothesis.result.id}"]`).click();
+  await page.locator(`a[href*="snapshot=${empty.hypothesis.result.id}"]`).click();
   await expect(page.getByText("Исторический снимок")).toBeVisible();
   await expect(page.getByRole("row", { name: /F1 · Данные/ }).getByText("Недостаточно данных")).toBeVisible();
+  const historicalUrl = new URL(page.url());
+  const menu = page.getByRole("navigation", { name: "Основные разделы" });
+  await menu.getByRole("link", { name: "Интервью", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Интервью", exact: true })).toBeVisible();
+  const interviewUrl = new URL(page.url());
+  for (const key of ["registryVersion", "process", "hypothesis", "version", "scope", "snapshot"]) {
+    assert.equal(interviewUrl.searchParams.get(key), historicalUrl.searchParams.get(key), key);
+    assert.ok(interviewUrl.searchParams.get(key), key);
+  }
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Открыть оценку", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Открыть оценку", exact: true }).click();
+  await expect(page.getByText("Исторический снимок")).toBeVisible();
+  await menu.getByRole("link", { name: "Приоритизация", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Приоритизация гипотез" })).toBeVisible();
+  await page.getByRole("link", { name: "Открыть оценку", exact: true }).click();
+  await expect(page.getByText("Исторический снимок")).toBeVisible();
+  await menu.getByRole("link", { name: "Реестр", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Открыть процессы", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Открыть процессы", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Открыть возможности процесса", exact: true })).toBeVisible();
   assert.deepEqual(failures, []);
-  console.log("PASS: registry, VALUE, hypothesis, scope, confirmed F1–F3, F4 blocker, partial → full FEASIBILITY, immutable history.");
+  console.log("PASS: S-01–S-07, VALUE, FEASIBILITY, historical context across Interview and Prioritization, return to registry and selected process.");
 } finally {
   await browser.close();
 }

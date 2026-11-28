@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PreviewLink as Link } from "./navigation";
 import { ChevronLeft, ChevronRight, MessageSquare, Plus, Search, Users } from "lucide-react";
 import { useState } from "react";
 import { Alert, Button, Drawer, Skeleton } from "@/shared/ui";
@@ -12,7 +12,7 @@ import { PreviewFrame } from "./PreviewFrame";
 import op from "./opportunity-preview.module.css";
 import ui from "./interview-preview.module.css";
 
-type Context = { registry?: string; process?: string; hypothesis?: string; version?: string; scope?: string };
+type Context = { registry?: string; process?: string; hypothesis?: string; version?: string; scope?: string; snapshot?: string };
 const unavailable = "Интервью-сессии и вопросы не предоставляются текущим API Preview.";
 const percent = (value: number) => new Intl.NumberFormat("ru", { style: "percent" }).format(value);
 const label = (descriptor: string) => descriptor.split("/").at(-1) || descriptor;
@@ -30,15 +30,28 @@ export function InterviewPreview({ context }: { context: Context }) {
   const processKey = process && processAllowed ? process : null;
   const list = useRead(() => request<HypothesisWorkspace>("ReadHypotheses", { processId: process }), processKey);
   const selected = list.data?.hypotheses.find(item => item.id === hypothesis);
+  function select(nextProcess: string, nextHypothesis: string) {
+    setProcess(nextProcess);
+    setHypothesis(nextHypothesis);
+    setInitial(false);
+    const url = new URL(window.location.href);
+    for (const key of ["version", "scope", "snapshot", "baseline", "returnTo"]) url.searchParams.delete(key);
+    for (const [key, value] of [["process", nextProcess], ["hypothesis", nextHypothesis]]) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    window.history.replaceState(null, "", url);
+  }
   const queueHref = context.registry ? "/processes?registryVersion=" + encodeURIComponent(context.registry) : "/processes";
-  return <PreviewFrame active="interviews" processesHref={queueHref}>
+  return <PreviewFrame active="interviews" processesHref={queueHref} context={processKey ? { registryVersion: context.registry ?? list.data?.opportunity.process.sourceRegistry.registryVersionId, process, hypothesis: hypothesis || null,
+    version: initial ? context.version : null, scope: initial ? context.scope : null, snapshot: initial ? context.snapshot : null } : undefined}>
     <div className={ui.page}>
       <div className={op.context}><nav aria-label="Путь"><Link href={queueHref}>Процессы</Link><ChevronRight size={13} aria-hidden="true" /><span aria-current="page">Интервью</span></nav></div>
       <header className={ui.heading}><div><h1>Интервью</h1><p>Сбор недостающих данных по процессам и гипотезам</p></div><Button variant="secondary" disabled title={unavailable}><Plus size={16} aria-hidden="true" />Новая сессия интервью</Button></header>
       <nav className={ui.modes} aria-label="Режим работы"><button type="button" aria-pressed="true">По процессам</button><button type="button" disabled title={unavailable}><Users size={15} aria-hidden="true" />По экспертам</button><button type="button" disabled title={unavailable}>Все вопросы</button></nav>
       <div className={ui.contextFilters}>
-        <label>Процесс<select value={process} disabled={!registry.data} onChange={event => { setProcess(event.target.value); setHypothesis(""); setInitial(false); }}><option value="">Выберите процесс</option>{!registry.data && process && <option value={process}>{list.data?.opportunity.process.processName ?? process}</option>}{registry.data?.rows.map(row => <option key={row.processId} value={row.processId}>{row.processName}</option>)}</select></label>
-        <label>Гипотеза<select value={hypothesis} disabled={!list.data} onChange={event => { setHypothesis(event.target.value); setInitial(false); }}><option value="">Выберите гипотезу</option>{!list.data && hypothesis && <option value={hypothesis}>{hypothesis}</option>}{list.data?.hypotheses.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
+        <label>Процесс<select value={process} disabled={!registry.data} onChange={event => select(event.target.value, "")}><option value="">Выберите процесс</option>{!registry.data && process && <option value={process}>{list.data?.opportunity.process.processName ?? process}</option>}{registry.data?.rows.map(row => <option key={row.processId} value={row.processId}>{row.processName}</option>)}</select></label>
+        <label>Гипотеза<select value={hypothesis} disabled={!list.data} onChange={event => select(process, event.target.value)}><option value="">Выберите гипотезу</option>{!list.data && hypothesis && <option value={hypothesis}>{hypothesis}</option>}{list.data?.hypotheses.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
         {processKey && <Link className={`button button-secondary ${op.outline}`} href={processUrl(process)}>Карточка процесса</Link>}
       </div>
       <div className={ui.notice} role="status"><strong>Preview: доступно подтверждение сохранённых фактов.</strong> {unavailable} Сведения ниже относятся к выбранной гипотезе, а не к ответам интервью.</div>
@@ -48,7 +61,7 @@ export function InterviewPreview({ context }: { context: Context }) {
       {list.error && <Alert retry={list.retry}>{list.error}</Alert>}
       {processKey && !list.data && !list.error && <Skeleton />}
       {list.data && hypothesis && !selected && <Alert>Гипотеза не найдена в выбранном процессе.</Alert>}
-      {processKey && selected ? <AssessmentFacts key={[process, hypothesis, initial ? context.version : "", initial ? context.scope : ""].join("/")} process={process} hypothesis={hypothesis} version={initial ? context.version : undefined} scope={initial ? context.scope : undefined} /> : <EmptyWorkspace message={!context.registry && !process ? "Откройте раздел с идентификатором реестра или процесса. Без контекста невозможно получить факты." : "Выберите процесс и гипотезу с заданной областью оценки."} />}
+      {processKey && selected ? <AssessmentFacts key={[process, hypothesis, initial ? context.version : "", initial ? context.scope : "", initial ? context.snapshot : ""].join("/")} process={process} hypothesis={hypothesis} version={initial ? context.version : undefined} scope={initial ? context.scope : undefined} snapshot={initial ? context.snapshot : undefined} /> : <EmptyWorkspace message={!context.registry && !process ? "Откройте раздел с идентификатором реестра или процесса. Без контекста невозможно получить факты." : "Выберите процесс и гипотезу с заданной областью оценки."} />}
     </div>
   </PreviewFrame>;
 }
@@ -61,8 +74,8 @@ function EmptyWorkspace({ message }: { message: string }) {
   </div>;
 }
 
-function AssessmentFacts({ process, hypothesis, version, scope }: { process: string; hypothesis: string; version?: string; scope?: string }) {
-  const read = useRead(() => request<HypothesisAssessment>("ReadHypothesis", { processId: process, hypothesisId: hypothesis, version, scope }), [process, hypothesis, version, scope].join("/"));
+function AssessmentFacts({ process, hypothesis, version, scope, snapshot }: { process: string; hypothesis: string; version?: string; scope?: string; snapshot?: string }) {
+  const read = useRead(() => request<HypothesisAssessment>("ReadHypothesis", { processId: process, hypothesisId: hypothesis, version, scope, snapshot }), [process, hypothesis, version, scope, snapshot].join("/"));
   const [latest, setLatest] = useState<HypothesisAssessment>();
   const [status, setStatus] = useState("all");
   const [filter, setFilter] = useState("");
@@ -86,7 +99,7 @@ function AssessmentFacts({ process, hypothesis, version, scope }: { process: str
   const selected = rows.find(fact => fact.id === selection) ?? rows[0];
   const index = selected ? rows.indexOf(selected) : -1;
   const descriptor = selected && inputFor(selected);
-  const assessmentHref = assessmentUrl(process, hypothesis, view.hypothesis.version, currentScope?.id);
+  const assessmentHref = assessmentUrl(process, hypothesis, view.hypothesis.version, currentScope?.id) + (snapshot ? "&snapshot=" + encodeURIComponent(snapshot) : "");
   const pending = facts.filter(fact => !fact.confirmation).length;
   async function confirm(fact: FeasibilityFact, declaration: Record<string, unknown>) {
     if (!view || !canConfirm(fact) || busy) return;

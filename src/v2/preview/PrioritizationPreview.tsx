@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { PreviewLink as Link } from "./navigation";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Alert, Button, Skeleton } from "@/shared/ui";
 import { errorMessage } from "@/shared/api";
@@ -16,7 +17,7 @@ const unavailable = "Сохранение решений, политика пр�
 const percent = (n: number) => new Intl.NumberFormat("ru", { style: "percent" }).format(n);
 const keyOf = (row: Row) => row.processId + "/" + row.hypothesis.id;
 const processHref = (id: string) => "/processes/" + encodeURIComponent(id);
-const assessmentHref = (row: Row) => processHref(row.processId) + "/hypotheses/" + encodeURIComponent(row.hypothesis.id);
+const assessmentHref = (row: Row) => processHref(row.processId) + "/hypotheses/" + encodeURIComponent(row.hypothesis.id) + "?" + new URLSearchParams({ version: row.hypothesis.version, scope: row.hypothesis.scope?.id ?? "" });
 const aggregate = (score: Score) => score?.compatibility === "COMPATIBLE" ? score.aggregate : null;
 function interval(score: Score): [number, number] | null {
   const a = aggregate(score);
@@ -112,14 +113,22 @@ export function PrioritizationPreview({ registryId }: { registryId?: string }) {
   const [attention, setAttention] = useState("");
   const [valueBounds, setValueBounds] = useState<Bounds>(defaultBounds);
   const [feasibilityBounds, setFeasibilityBounds] = useState<Bounds>(defaultBounds);
-  const [selected, setSelected] = useState("");
+  const context = useSearchParams();
+  const [selected, setSelected] = useState([context.get("process"), context.get("hypothesis")].join("/"));
   const data = read.data;
   const all = data?.rows ?? [];
   const rows = all.filter(row => (!process || row.processId === process) && matchesBounds(row.value, valueBounds) && matchesBounds(row.hypothesis.result, feasibilityBounds) && (!status || availability(row) === status) && (!attention || (attention === "blockers" ? blockers(row).some(b => b.status === "CONFIRMED") : risks(row).length > 0)) && (row.hypothesis.title + " " + row.hypothesis.id).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const row = rows.find(item => keyOf(item) === selected) ?? rows[0];
+  const contextualRow = row?.processId === context.get("process") && row?.hypothesis.id === context.get("hypothesis");
+  const rowAssessmentHref = row && (contextualRow && context.get("snapshot")
+    ? processHref(row.processId) + "/hypotheses/" + encodeURIComponent(row.hypothesis.id)
+    : assessmentHref(row));
   const queueHref = "/processes" + (registryId ? "?registryVersion=" + encodeURIComponent(registryId) : "");
   const disabled = !data;
-  return <PreviewFrame active="prioritization" processesHref={queueHref}><div className={ui.page}>
+  return <PreviewFrame active="prioritization" processesHref={queueHref} context={row ? {
+    process: row.processId, hypothesis: row.hypothesis.id, version: row.hypothesis.version,
+    scope: contextualRow && context.get("snapshot") ? context.get("scope") : row.hypothesis.scope?.id ?? null,
+  } : undefined}><div className={ui.page}>
     <div className={op.context}><nav aria-label="Путь"><Link href={queueHref}>Процессы</Link><span aria-current="page">› Приоритизация</span></nav></div>
     <header className={ui.header}><div><h1>Приоритизация гипотез</h1><p>Сравнение VALUE и FEASIBILITY для принятия решений</p>{data && <p className={ui.hint}>{data.registry.fileName} · Лист: {data.registry.selectedSheet ?? "—"} · Процессов: {data.registry.rows.length}</p>}</div><div className={ui.actions}><Button variant="secondary" disabled title={unavailable}>Экспорт отчёта</Button><Button disabled title={unavailable}>Сформировать план</Button></div></header>
     {!registryId && <Alert tone="info">Выберите обработанный реестр: откройте этот экран с параметром registryVersion. <Link href="/registry">К загрузке реестра</Link></Alert>}
@@ -144,7 +153,7 @@ export function PrioritizationPreview({ registryId }: { registryId?: string }) {
       <aside className={ui.right}><section className={op.panel}><h2>Принятие решения</h2><p className={ui.decision}>Требуется решение человека</p>{row ? <><strong>{row.hypothesis.title}</strong><p className={ui.hint}>{row.processName}</p></> : <p>Выберите гипотезу</p>}
       <fieldset disabled className={ui.choices}><legend>Решение (пока недоступно)</legend>{["Реализовать", "Провести дополнительный анализ", "Отложить", "Отклонить"].map(label => <label key={label}><input type="radio" name="decision"/>{label}</label>)}</fieldset><Button disabled title={unavailable}>Применить решение</Button><p className={ui.hint}>{unavailable}</p></section>
       <section className={op.panel}><h2>Риски и блокеры</h2>{row?.hypothesis.result ? <>{blockers(row).map((b,i) => <div className={ui.issue} data-warning={b.status === "CONFIRMED"} key={i}><strong>{b.type}</strong><p>{b.owner} · {b.status === "CONFIRMED" ? "Подтверждено" : b.status === "CONFIRMED_ABSENT" ? "Подтверждено отсутствие" : "Требует проверки"}</p></div>)}{risks(row).map((r,i) => <div className={ui.issue} key={i}><strong>{r.potential_constraint}</strong><p>{r.grounds}</p></div>)}{!blockers(row).length && !risks(row).length && <p className={ui.hint}>В сохранённом результате не указаны.</p>}</> : <p className={ui.hint}>Нет сохранённой оценки.</p>}</section>
-      <section className={op.panel}><h2>Связанные данные</h2>{row ? <><dl className={ui.meta}><dt>Гипотеза</dt><dd>{row.hypothesis.id}</dd><dt>Версия</dt><dd>{row.hypothesis.version}</dd><dt>Scope</dt><dd>{row.hypothesis.scope?.id ?? "Не задан"}</dd><dt>VALUE snapshot</dt><dd>{row.paired ? row.value?.id : "Связь не установлена"}</dd><dt>FEASIBILITY snapshot</dt><dd>{row.hypothesis.result?.id ?? "—"}</dd><dt>Стадия FEASIBILITY</dt><dd>{row.hypothesis.result?.stage ?? "—"}</dd><dt>Совместимость пары</dt><dd>Не установлена политикой Backend</dd></dl>{row.issue && <p className={ui.hint}>{row.issue}</p>}<div className={ui.links}><Link href={processHref(row.processId)}>Карточка процесса</Link><Link href={assessmentHref(row)}>Открыть оценку</Link></div></> : <p className={ui.hint}>Нет выбранной гипотезы.</p>}</section></aside>
+      <section className={op.panel}><h2>Связанные данные</h2>{row ? <><dl className={ui.meta}><dt>Гипотеза</dt><dd>{row.hypothesis.id}</dd><dt>Версия</dt><dd>{row.hypothesis.version}</dd><dt>Scope</dt><dd>{row.hypothesis.scope?.id ?? "Не задан"}</dd><dt>VALUE snapshot</dt><dd>{row.paired ? row.value?.id : "Связь не установлена"}</dd><dt>FEASIBILITY snapshot</dt><dd>{row.hypothesis.result?.id ?? "—"}</dd><dt>Стадия FEASIBILITY</dt><dd>{row.hypothesis.result?.stage ?? "—"}</dd><dt>Совместимость пары</dt><dd>Не установлена политикой Backend</dd></dl>{row.issue && <p className={ui.hint}>{row.issue}</p>}<div className={ui.links}><Link href={processHref(row.processId)}>Карточка процесса</Link><Link href={rowAssessmentHref!}>Открыть оценку</Link></div></> : <p className={ui.hint}>Нет выбранной гипотезы.</p>}</section></aside>
     </div><footer className={ui.footer}>VALUE относится к процессу, FEASIBILITY — к конкретной гипотезе и scope. Баллы не складываются; блокеры не меняют оценку.</footer>
   </div></PreviewFrame>;
 }

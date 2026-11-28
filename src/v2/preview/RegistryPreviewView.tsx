@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PreviewLink as Link } from "./navigation";
 import { useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, ChevronDown, CloudUpload, FileSpreadsheet, Info, Loader2, Play, Trash2 } from "lucide-react";
 import type { RegistryProcessingView } from "@/shared/contracts";

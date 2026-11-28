@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PreviewLink as Link } from "./navigation";
 import { ChevronRight, ExternalLink, Plus, Search, Workflow } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "@/shared/api";
@@ -91,7 +91,7 @@ export function PreviewHypotheses({ processId }: { processId: string }) {
     } catch (failure) { setError(errorMessage(failure)); }
     finally { setBusy(false); }
   }
-  return <PreviewFrame active="processes" processesHref={queueHref}>
+  return <PreviewFrame active="processes" processesHref={queueHref} context={{ process: processId }} hypothesesActive>
     <div className={hyp.page}>
       <div className={op.context}><nav aria-label="Путь"><Link href={queueHref}>Процессы</Link><ChevronRight size={13} aria-hidden="true" />
         <Link href={processHref}>{opportunity?.process.processName ?? "Процесс"}</Link><ChevronRight size={13} aria-hidden="true" /><span aria-current="page">Гипотезы</span></nav></div>
@@ -307,7 +307,13 @@ export function PreviewAssessment({ processId, hypothesisId, version, scope, sna
     if (!view || busy || view.historical) return false;
     setBusy(true); setError(undefined);
     try {
-      setLatest(await request(operation, { processId, hypothesisId, version: hypothesis?.version, expectedRevision: view.revision, ...data }));
+      const updated = await request<HypothesisAssessment>(operation, { processId, hypothesisId, version: hypothesis?.version, expectedRevision: view.revision, ...data });
+      setLatest(updated);
+      if (operation === "DefineScope" && updated.hypothesis.scope) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("scope", updated.hypothesis.scope.id);
+        window.history.replaceState(null, "", url);
+      }
       setPanel(undefined);
       return true;
     } catch (failure) { setError(errorMessage(failure)); return false; }
@@ -319,7 +325,8 @@ export function PreviewAssessment({ processId, hypothesisId, version, scope, sna
   const canEditScope = !!view && !view.historical && (!hypothesis?.scope || !!hypothesis.result);
   const result = hypothesis?.result ?? null;
   const unavailable = "Операция пока недоступна в текущем Preview.";
-  return <PreviewFrame active="processes" processesHref={queueHref} hypothesesHref={listHref(processId)}>
+  return <PreviewFrame active="processes" processesHref={queueHref} hypothesesActive context={{ process: processId, hypothesis: hypothesisId,
+    version: hypothesis?.version ?? version, scope: hypothesis ? hypothesis.scope?.id ?? null : scope, snapshot: snapshot ?? null }}>
     <div className={`${op.page} ${assess.page}`}>
       <div className={op.context}><nav aria-label="Иерархия оценки"><Link href={queueHref}>Процессы</Link><ChevronRight size={13} aria-hidden="true" />
         <Link href={"/processes/" + processId}>{view?.opportunity.process.processName ?? "Процесс"}</Link><ChevronRight size={13} aria-hidden="true" />
@@ -331,7 +338,7 @@ export function PreviewAssessment({ processId, hypothesisId, version, scope, sna
             {result && <span>Расчёт: {new Date(result.assessmentTime).toLocaleString("ru", { timeZone: "Europe/Moscow" })}</span>}</div></div>
           <div className={assess.headerActions}><Button disabled title={unavailable}>Провести интервью</Button>
             <Button variant="secondary" disabled={busy || view.historical || !hypothesis.scope} onClick={() => setTab("data")}>Подтвердить факты</Button></div></header>
-        {view.historical && <div className={op.historyNotice}><span>Просмотр сохранённого снимка. Изменение данных недоступно.</span><Link href={href}>К текущей оценке</Link></div>}
+        {view.historical && <div className={op.historyNotice}><span>Просмотр сохранённого снимка. Изменение данных недоступно.</span><Link href={href + "?scope=&snapshot="}>К текущей оценке</Link></div>}
         {view.stale && <Alert tone="info">Данные изменились после расчёта. Пересчитайте FEASIBILITY.</Alert>}
         {busy && <Alert tone="info">Операция выполняется…</Alert>}
         {error && !panel && <Alert>{error} <Button variant="quiet" onClick={() => { setLatest(undefined); setError(undefined); read.retry(); }}>Обновить</Button></Alert>}

@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { PreviewLink as Link } from "./navigation";
+import { useSearchParams } from "next/navigation";
 import { ArrowRight, BarChart3, ChevronLeft, ChevronRight, FileSpreadsheet, Layers3, Search, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Skeleton } from "@/shared/ui";
@@ -52,7 +53,13 @@ export function ProcessWorkspacePreview({ registry }: { registry: string | null 
   const [sort, setSort] = useState("priority");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selected, setSelected] = useState<string | null>(null);
+  const selected = useSearchParams().get("selected");
+  function setSelected(id: string | null) {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("selected", id);
+    else url.searchParams.delete("selected");
+    window.history.replaceState(null, "", url);
+  }
   const trigger = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const query = search.toLocaleLowerCase("ru").trim();
@@ -60,7 +67,8 @@ export function ProcessWorkspacePreview({ registry }: { registry: string | null 
   if (sort === "priority") rows.sort((a, b) => priorityOrder(a) - priorityOrder(b));
   if (sort === "name") rows.sort((a, b) => a.processName.localeCompare(b.processName, "ru"));
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
+  const selectedIndex = rows.findIndex(item => item.processId === selected);
+  const currentPage = selectedIndex === -1 ? Math.min(page, pageCount) : Math.floor(selectedIndex / pageSize) + 1;
   const visible = rows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const detailKey = data && visible.length ? JSON.stringify([data.registryVersionId, visible.map(row => row.processId)]) : null;
   const details = useRead(() => readDetails(visible, data?.registryVersionId ?? ""), detailKey);
@@ -72,7 +80,7 @@ export function ProcessWorkspacePreview({ registry }: { registry: string | null 
   useEffect(() => { if (selected) heading.current?.focus(); }, [selected]);
   const href = registry ? "/processes?registryVersion=" + encodeURIComponent(registry) : null;
   const ready = data && (data.state === "VALID" || data.state === "WARNING");
-  return <PreviewFrame active="processes" processesHref={href}>
+  return <PreviewFrame active="processes" processesHref={href} context={row ? { process: row.processId } : undefined}>
     <header className={styles.header}>
       <div><h1>Процессы — анализ и приоритизация</h1>
         {data && <div className={styles.registryContext}><FileSpreadsheet size={18} aria-hidden="true" /><strong>{data.fileName}</strong><span>Лист: {data.selectedSheet}</span><span title={data.registryVersionId}>Версия: {data.registryVersionId.slice(0, 8)}…</span><span>Процессов: {data.rows.length}</span><span className={styles.state} data-tone={data.state === "VALID" ? "green" : data.state === "WARNING" ? "warning" : "neutral"}>{data.state === "VALID" ? "Обработан" : data.state === "WARNING" ? "Есть замечания" : "Лист не готов"}</span></div>}
@@ -114,7 +122,7 @@ export function ProcessWorkspacePreview({ registry }: { registry: string | null 
               <section><h3>Требует внимания</h3><div className={styles.attention}><div><strong>—</strong>Missing</div><div><strong>—</strong>Конфликт</div><div><strong>—</strong>Blocker</div></div><details><summary>Замечания к данным · {detail.data.opportunity.process.dataQualityIssues.length}</summary>{detail.data.opportunity.process.dataQualityIssues.map(issue => <p key={issue.id}>{issue.message}</p>)}</details></section>
             </>}
             <section><h3>Следующий шаг</h3><p className={styles.muted}>Рекомендация workflow пока недоступна.</p><Link className={styles.rowAction} href={processHref(row.processId) + "/hypotheses"}>Гипотезы процесса <ArrowRight size={14} /></Link></section>
-            <div className={styles.previewActions}><Link className="button button-primary" href={processHref(row.processId)}>Открыть возможности процесса</Link><Button variant="secondary" disabled title={unavailable}>Перейти к интервью</Button></div>
+            <div className={styles.previewActions}><Link className="button button-primary" href={processHref(row.processId)}>Открыть возможности процесса</Link><Link className="button button-secondary" href="/interviews">Перейти к интервью</Link></div>
           </div>
         </aside>}
       </div>

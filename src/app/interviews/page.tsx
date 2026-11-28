@@ -10,6 +10,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
   const route = parseRoute(["interviews"], query);
   if (!route) notFound();
   const context = { registry: route.query.get("registryVersion") ?? undefined, process: route.query.get("process") ?? undefined,
-    hypothesis: route.query.get("hypothesis") ?? undefined, version: route.query.get("version") ?? undefined, scope: route.query.get("scope") ?? undefined };
+    hypothesis: route.query.get("hypothesis") ?? undefined, version: route.query.get("version") ?? undefined, scope: route.query.get("scope") ?? undefined, snapshot: route.query.get("snapshot") ?? undefined };
   return <InterviewPreview key={route.query.toString()} context={context} />;
 }

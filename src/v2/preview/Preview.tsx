@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PreviewLink as Link } from "./navigation";
 import { ArrowLeft, ArrowRight, ChevronRight, Database, FileSpreadsheet, Info, Layers3, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, Badge, Button, Card, Drawer, Skeleton } from "@/shared/ui";
@@ -204,7 +204,7 @@ export function PreviewOpportunity({ id, snapshot, initialTab }: { id: string; s
     } catch (failure) { setError(errorMessage(failure)); return false; }
     finally { setBusy(false); }
   }
-  return <PreviewFrame active="processes" processesHref={workspaceHref(registry?.registryVersionId)}>
+  return <PreviewFrame active="processes" processesHref={workspaceHref(registry?.registryVersionId)} context={{ process: id, baseline: snapshot ?? null }}>
     <div className={opportunity.page}>
     <div className={opportunity.context}><nav aria-label="Путь"><Link href={workspaceHref(registry?.registryVersionId)}>Процессы</Link><ChevronRight size={13} aria-hidden="true" /><span aria-current="page">{view?.process.processName ?? "Карточка процесса"}</span></nav>
       {registry && <span className={opportunity.registry}><FileSpreadsheet size={16} aria-hidden="true" />{registry.fileName}</span>}<span className={opportunity.muted}>V2 Preview</span></div>
@@ -219,7 +219,7 @@ export function PreviewOpportunity({ id, snapshot, initialTab }: { id: string; s
           <div><dt>Версия реестра:</dt><dd>{registry.registryVersionId}</dd></div></dl>
         <Link className={`button button-secondary ${opportunity.outline}`} href={workspaceHref(registry.registryVersionId)}><ArrowLeft size={15} aria-hidden="true" />К списку процессов</Link>
       </header>
-      {snapshot && <div className={opportunity.historyNotice}><Badge tone="warning">Исторический результат</Badge><Link href={"/processes/" + id}>Вернуться к текущему результату</Link></div>}
+      {snapshot && <div className={opportunity.historyNotice}><Badge tone="warning">Исторический результат</Badge><Link href={"/processes/" + id + "?baseline="}>Вернуться к текущему результату</Link></div>}
       <nav className={opportunity.tabs} aria-label="Разделы карточки">
         <button type="button" aria-pressed={tab === "opportunity"} onClick={() => setTab("opportunity")}>Возможность процесса</button>
         {!snapshot ? <Link aria-label="Гипотезы процесса" href={"/processes/" + id + "/hypotheses"}>Гипотезы улучшения{hypotheses.data ? ` (${hypotheses.data.hypotheses.length})` : ""}</Link> : <span aria-disabled="true" title="Для исторического снимка список гипотез не предоставляется">Гипотезы улучшения</span>}

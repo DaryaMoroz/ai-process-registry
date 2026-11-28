@@ -9,10 +9,11 @@ import { RegistryPreviewView } from "@/v2/preview/RegistryPreviewView";
 import { SourceDrawer } from "@/features/source/SourceDrawer";
 import { ProcessSelection, RegistryFileSummary, RegistryIssues, RegistryUpload, RegistryValidationSummary, SheetSelection } from "./components";
 
-export function RegistryPage({ api = defaultApi, fixture, preview = false }: {
+export function RegistryPage({ api = defaultApi, fixture, preview = false, previewRegistryId }: {
   api?: Api;
   fixture?: { sessionKey: string; entry: (registry: RegistryProcessingView) => string | null };
   preview?: boolean;
+  previewRegistryId?: string;
 }) {
   const sessionKey = fixture?.sessionKey ?? (preview ? "registry-v2-preview-upload" : "registry-slice-current-upload");
   const [registry, setRegistry] = useState<RegistryProcessingView | null>(null);
@@ -29,7 +30,7 @@ export function RegistryPage({ api = defaultApi, fixture, preview = false }: {
     const requestEpoch = epoch;
     mounted.current = true;
     const ticket = ++requestEpoch.current;
-    const id = sessionStorage.getItem(sessionKey);
+    const id = previewRegistryId ?? sessionStorage.getItem(sessionKey);
     if (id) api.readRegistry(id).then(result => {
       if (!current(ticket)) return;
       setRegistry(result);
@@ -37,9 +38,13 @@ export function RegistryPage({ api = defaultApi, fixture, preview = false }: {
         setPendingSheet(result.availableSheets.some(s => s.name === result.selectedSheet)
           ? result.selectedSheet : result.availableSheets[0]?.name ?? "");
       }
-    }).catch(() => { if (current(ticket)) sessionStorage.removeItem(sessionKey); });
+    }).catch(failure => {
+      if (!current(ticket)) return;
+      if (previewRegistryId) setError(errorMessage(failure));
+      else sessionStorage.removeItem(sessionKey);
+    });
     return () => { mounted.current = false; requestEpoch.current++; };
-  }, [api, sessionKey, preview]);
+  }, [api, sessionKey, preview, previewRegistryId]);
   useEffect(() => {
     if (!registry || registry.state !== "READING" || !registry.processingRunId) return;
     const ticket = epoch.current;
@@ -80,6 +85,7 @@ export function RegistryPage({ api = defaultApi, fixture, preview = false }: {
       sessionStorage.setItem(sessionKey, metadata.registryVersionId);
       const base = { ...metadata, processingRunId: null, canContinue: false, issues: [], selectableProcesses: [], error: null };
       if (preview) {
+        window.history.replaceState(null, "", "/registry?registryVersion=" + encodeURIComponent(metadata.registryVersionId));
         setRegistry(base);
         setPendingSheet(base.availableSheets.some(s => s.name === base.defaultSheet)
           ? base.defaultSheet : base.availableSheets[0]?.name ?? "");
@@ -89,6 +95,7 @@ export function RegistryPage({ api = defaultApi, fixture, preview = false }: {
   };
   const clearPreview = () => {
     ++epoch.current;
+    window.history.replaceState(null, "", "/registry");
     sessionStorage.removeItem(sessionKey);
     setRegistry(null); setPendingSheet(null); setBusy(false); setError(null); setSelected(""); setSource(null);
   };
