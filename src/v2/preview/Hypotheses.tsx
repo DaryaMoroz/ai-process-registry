@@ -6,12 +6,12 @@ import { useState, type FormEvent } from "react";
 import { errorMessage } from "@/shared/api";
 import { Alert, Badge, Button, Card, Drawer, Skeleton } from "@/shared/ui";
 import { feasibilityNames, type FeasibilityFact, type FeasibilityInput, type FeasibilityResult, type HypothesisAssessment, type HypothesisWorkspace, type Scope } from "./contract";
-import { PreviewShell, request, useRead, ValuePrimary } from "./Preview";
-import layout from "../workspace/workspace.module.css";
+import { request, useRead, ValuePrimary } from "./Preview";
 import styles from "./preview.module.css";
 import { PreviewFrame } from "./PreviewFrame";
 import op from "./opportunity-preview.module.css";
 import hyp from "./hypotheses-preview.module.css";
+import assess from "./assessment-preview.module.css";
 
 const listHref = (id: string) => "/processes/" + id + "/hypotheses";
 const scopeLabels = {
@@ -215,30 +215,78 @@ function ConfirmationForm({ fact, descriptor, busy, confirm }: { fact: Feasibili
   </form>;
 }
 
-function Feasibility({ result }: { result: FeasibilityResult }) {
-  const { aggregate } = result;
+function ScopeSummary({ scope, canEdit, busy, edit }: { scope: Scope | null; canEdit: boolean; busy: boolean; edit: () => void }) {
+  const groups = scope ? [
+    { title: "Включено в оценку", tone: "included", entries: [[scopeLabels.includedActions, scope.includedActions], [scopeLabels.includedStages, scope.includedStages], [scopeLabels.includedCases, scope.includedCases]] as const },
+    { title: "Исключено из оценки", tone: "excluded", entries: [[scopeLabels.excludedActions, scope.excludedActions], [scopeLabels.excludedStages, scope.excludedStages], [scopeLabels.excludedCases, scope.excludedCases]] as const },
+  ] : [];
+  return <section className={op.panel} aria-label="Границы оценки">
+    <h2>Assessment Scope (область оценки)</h2>
+    {!scope ? <p className={op.empty}>Оценка реализуемости ещё не создана.</p> : <>
+      <div className={assess.scopeGrid}>{groups.map(group => <section key={group.tone} className={assess.scopeGroup} data-tone={group.tone}>
+        <h3>{group.title}</h3><div className={assess.scopeEntries}>{group.entries.map(([label, entries]) => <div key={label}>
+          <strong>{label}</strong>{entries.length ? <ul>{entries.map((entry, index) => <li key={index}>{entry}</li>)}</ul> : <p>Нет указанных элементов</p>}
+        </div>)}</div>
+      </section>)}</div>
+      <p className={assess.target}><strong>Целевое изменение:</strong> {scope.target}</p>
+      <details className={assess.details}><summary>Показать детали scope</summary><dl className={assess.metadata}>
+        <div><dt>Период</dt><dd>{scope.from} — {scope.through}</dd></div>
+        <div><dt>Совокупность</dt><dd>{scope.population}</dd></div><div><dt>Единица случая</dt><dd>{scope.caseUnit}</dd></div>
+        <div><dt>Системы</dt><dd>{scope.systems.join(", ") || "—"}</dd></div><div><dt>Организации</dt><dd>{scope.organizations.join(", ") || "—"}</dd></div>
+        <div><dt>ID границ</dt><dd><code>{scope.id}</code></dd></div>
+      </dl></details>
+    </>}
+    {canEdit && <div className={assess.inlineActions}><Button variant="secondary" disabled={busy} onClick={edit}>{scope ? "Изменить границы" : "Задать границы"}</Button></div>}
+  </section>;
+}
+
+function FeasibilitySummary({ result, stale, historical }: { result: FeasibilityResult | null; stale: boolean; historical: boolean }) {
+  const aggregate = result?.compatibility === "COMPATIBLE" ? result.aggregate : null;
+  const score = aggregate?.knownCount ? aggregate.fullScore ?? aggregate.range.join("–") : "—";
+  return <section className={`${op.panel} ${assess.summary}`}>
+    <h2>FEASIBILITY · F1–F5</h2><p className={op.muted}>Реализуемость гипотезы</p>
+    <p className={op.valueNumber}>{score} <small>/ 25</small></p>
+    {result?.compatibility && result.compatibility !== "COMPATIBLE" ? <p>Агрегирование недоступно · {result.compatibility}</p> : !result ? <p>Расчёт ещё не выполнен.</p> : !aggregate?.knownCount ? <p>Недостаточно данных для оценки.</p> : null}
+    {aggregate && <><div className={op.coverage}><span>Покрытие: <strong>{new Intl.NumberFormat("ru", { style: "percent" }).format(aggregate.coverage)}</strong></span><span>{aggregate.knownCount} / 5</span></div>
+      <div className={assess.progress} role="progressbar" aria-label="Покрытие FEASIBILITY" aria-valuemin={0} aria-valuemax={100} aria-valuenow={aggregate.coverage * 100}><span style={{ width: `${Math.max(0, Math.min(1, aggregate.coverage)) * 100}%` }} /></div>
+      <p className={op.muted}>Сумма известных: {aggregate.knownSum} · Неизвестных критериев: {5 - aggregate.knownCount}</p></>}
+    <p className={assess.state} data-tone={stale ? "warning" : "neutral"}>{historical ? "Исторический результат" : stale ? "Требуется пересчёт" : result ? "Сохранённый расчёт" : "Не рассчитана"}</p>
+    {result?.stage && <p className={op.muted}>{evidenceStages[result.stage] ?? result.stage}</p>}
+  </section>;
+}
+
+function FeasibilityCriteria({ result }: { result: FeasibilityResult }) {
+  return <section className={op.panel}><h2>Критерии FEASIBILITY</h2><div className={op.tableScroll}><table className={`${op.table} ${assess.criteria}`}>
+    <thead><tr><th scope="col">Критерий</th><th scope="col">Результат</th><th scope="col">Состояние фактов и пояснение</th><th scope="col">Доказательства</th></tr></thead>
+    <tbody>{result.criteria.map(item => {
+      const state = item.conflict ? "conflict" : item.score === null ? "missing" : "calculated";
+      const label = item.conflict ? "Конфликт" : item.score === null ? "Недостаточно данных" : item.confirmedAbsence ? "Подтверждено отсутствие требования" : "Рассчитан";
+      return <tr key={item.id}><th scope="row"><span className={op.key}>{item.id}</span> · {criterionLabel(item.id)}</th>
+        <td><span className={op.scoreCell} data-known={item.score !== null}>{item.score === null ? "—" : `${item.score} / 5`}</span></td>
+        <td><span className={op.criterionState} data-state={state}>{label}</span>
+          {item.reasons.map(reason => <p key={reason} className={op.muted}>{reasonLabels[reason] ?? reason}</p>)}
+          {item.missing.length > 0 && <p className={op.muted}>Требуются данные: {item.missing.map(inputLabel).join(", ")}</p>}
+        </td><td><details className={assess.details}><summary>Доказательства ({item.evidence.length})</summary>
+          <p>Правило <code>{item.rule}</code></p>{item.evidence.length ? item.evidence.map((source, index) => <p key={index}>{source}</p>) : <p>Доказательства не предоставлены в результате.</p>}
+          {!!item.cells?.length && <p>Ссылки на ячейки: {item.cells.join(", ")}</p>}
+        </details></td></tr>;
+    })}</tbody></table></div></section>;
+}
+
+function FeasibilityAttention({ result }: { result: FeasibilityResult | null }) {
+  const blockers = result?.blockers ?? [];
+  const risks = result?.risks ?? [];
   return <>
-    <Card><h2>FEASIBILITY · F1–F5</h2>
-      {result.compatibility !== "COMPATIBLE" ? <p>Агрегирование недоступно · {result.compatibility}</p> : aggregate?.knownCount ?
-        <p className={styles.score}>{aggregate.fullScore ?? aggregate.range.join("–")} <small>/ 25</small></p> : <p>Недостаточно данных для оценки.</p>}
-      {aggregate && <p>Критерии {aggregate.knownCount} / 5 · Покрытие {new Intl.NumberFormat("ru", { style: "percent" }).format(aggregate.coverage)}
-        {aggregate.knownCount > 0 && aggregate.fullScore === null ? " · Сумма известных " + aggregate.knownSum : ""}</p>}
-      {result.stage && <Badge>{evidenceStages[result.stage] ?? result.stage}</Badge>}
-    </Card>
-    <Card><h2>Критерии FEASIBILITY</h2><div className={layout.tableScroll}><table className={styles.criteria}>
-      <thead><tr><th scope="col">Критерий</th><th scope="col">Балл</th><th scope="col">Состояние и обоснование</th></tr></thead>
-      <tbody>{result.criteria.map(item => <tr key={item.id}><th scope="row">{item.id} · {criterionLabel(item.id)}</th>
-        <td>{item.score ?? "—"}</td><td><details><summary>{item.conflict ? "Конфликт" : item.score === null ? "Недостаточно данных" :
-          item.confirmedAbsence ? "Подтверждено отсутствие требования" : "Рассчитан"}</summary>
-          {item.reasons.map(reason => <p key={reason}>{reasonLabels[reason] ?? reason}</p>)}
-          {item.missing.length > 0 && <><h3>Недостающие данные</h3><ul>{item.missing.map(input => <li key={input}>{inputLabel(input)}</li>)}</ul></>}
-          {item.evidence.map(source => <p key={source}>{source}</p>)}<p>Правило <code>{item.rule}</code></p>
-        </details></td></tr>)}</tbody>
-    </table></div></Card>
-    <Card><h2>Препятствия и риски</h2>{result.blockers.length ? <ul>{result.blockers.map((item, index) => <li key={index}>
-      {item.owner} · {blockerLabels[item.type] ?? item.type} · {blockerStatus[item.status] ?? item.status}</li>)}</ul> : <p>Движок не выявил препятствий на доступных данных.</p>}
-      {result.risks.length > 0 && <ul>{result.risks.map((item, index) => <li key={index}>{item.potential_constraint} · {item.grounds}</li>)}</ul>}
-    </Card>
+    <section className={`${op.panel} ${assess.blockers}`} data-confirmed={blockers.some(item => item.status === "CONFIRMED")}>
+      <h2>Blocker <small>(независимо от оценки)</small></h2>
+      {!result ? <p className={op.muted}>Расчёт ещё не выполнен.</p> : !blockers.length ? <p className={op.muted}>Движок не выявил препятствий на доступных данных.</p> : blockers.map((item, index) => <details key={index} className={assess.blockerItem} data-status={item.status}>
+        <summary><strong>{blockerLabels[item.type] ?? item.type}</strong><span>{blockerStatus[item.status] ?? item.status}</span></summary><p>Владелец: {item.owner}</p><p>Тип: {item.type}</p>
+      </details>)}
+    </section>
+    <section className={op.panel}><h2>Риски{result ? ` (${risks.length})` : ""}</h2>
+      {!result ? <p className={op.muted}>Расчёт ещё не выполнен.</p> : !risks.length ? <p className={op.muted}>Риски не выявлены на доступных данных.</p> : risks.map((item, index) => <details key={index} className={assess.riskItem}>
+        <summary>{item.potential_constraint}</summary><p>{item.grounds}</p><p className={op.muted}>{item.type}</p></details>)}
+    </section>
   </>;
 }
 
@@ -266,33 +314,43 @@ export function PreviewAssessment({ processId, hypothesisId, version, scope, sna
     finally { setBusy(false); }
   }
   function open(next: "scope" | FeasibilityFact) { setError(undefined); setPanel(next); }
-  return <PreviewShell active="processes" registry={view?.opportunity.process.sourceRegistry.registryVersionId}>
-    <nav aria-label="Иерархия оценки"><Link href={"/processes/" + processId}>{view?.opportunity.process.processName ?? "Процесс"}</Link>
-      {" / "}<Link href={listHref(processId)}>Гипотезы</Link></nav>
-    {read.error ? <Alert retry={read.retry}>{read.error}</Alert> : !view || !hypothesis ? <Skeleton /> : <>
-      <header className={layout.pageHeader}><div><h1>{hypothesis.title}</h1><p>{hypothesis.description}</p></div>
-        <Badge tone={view.historical ? "warning" : "info"}>{view.historical ? "Исторический снимок" : "V2 Preview"}</Badge></header>
-      {view.historical && <Link href={href}>К текущей оценке</Link>}
-      <div className={styles.tabs} role="group" aria-label="Разделы оценки">
-        {Object.entries({ assessment: "Оценка", data: "Данные F1–F5", history: "История" }).map(([key, label]) =>
-          <Button key={key} variant={tab === key ? "primary" : "secondary"} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</Button>)}</div>
-      {busy && <Alert tone="info">Операция выполняется…</Alert>}
-      {error && !panel && <Alert>{error} <Button variant="quiet" onClick={() => { setLatest(undefined); setError(undefined); read.retry(); }}>Обновить</Button></Alert>}
-      {tab === "assessment" && <>
-        <Card><h2>Границы оценки</h2>{hypothesis.scope ? <>
-          <p>{hypothesis.scope.target}</p><p>{hypothesis.scope.from} — {hypothesis.scope.through} · {hypothesis.scope.population} · {hypothesis.scope.caseUnit}</p>
-          <dl className={styles.sourceFacts}>{Object.entries(scopeLabels).map(([key, label]) => <div key={key}><dt>{label}</dt>
-            <dd>{hypothesis.scope?.[key as keyof typeof scopeLabels].join(", ") || "—"}</dd></div>)}</dl>
-          <p>Версия гипотезы <code>{hypothesis.version}</code> · Границы <code>{hypothesis.scope.id}</code></p>
-        </> : <p>Оценка реализуемости ещё не создана.</p>}
-        {!view.historical && (!hypothesis.scope || hypothesis.result) && <Button variant="secondary" onClick={() => open("scope")}>
-          {hypothesis.scope ? "Изменить границы" : "Задать границы"}</Button>}</Card>
-        <Card>{view.opportunity.value ? <ValuePrimary result={view.opportunity.value} /> : <><h2>VALUE процесса</h2><p>Расчёт ещё не запрошен.</p></>}</Card>
+  const registryId = view?.opportunity.process.sourceRegistry.registryVersionId;
+  const queueHref = "/processes" + (registryId ? "?registryVersion=" + encodeURIComponent(registryId) : "");
+  const canEditScope = !!view && !view.historical && (!hypothesis?.scope || !!hypothesis.result);
+  const result = hypothesis?.result ?? null;
+  const unavailable = "Операция пока недоступна в текущем Preview.";
+  return <PreviewFrame active="processes" processesHref={queueHref} hypothesesHref={listHref(processId)}>
+    <div className={`${op.page} ${assess.page}`}>
+      <div className={op.context}><nav aria-label="Иерархия оценки"><Link href={queueHref}>Процессы</Link><ChevronRight size={13} aria-hidden="true" />
+        <Link href={"/processes/" + processId}>{view?.opportunity.process.processName ?? "Процесс"}</Link><ChevronRight size={13} aria-hidden="true" />
+        <Link href={listHref(processId)}>Гипотезы</Link><ChevronRight size={13} aria-hidden="true" /><span aria-current="page">Оценка гипотезы</span></nav></div>
+      {read.error ? <Alert retry={read.retry}>{read.error}</Alert> : !view || !hypothesis ? <Skeleton /> : <>
+        <header className={assess.header}><div className={assess.identity}><h1>{hypothesis.title}</h1><p className={assess.description}>{hypothesis.description}</p>
+          <div className={assess.identityMeta}><Badge tone={view.historical ? "warning" : "info"}>{view.historical ? "Исторический снимок" : "Оценка гипотезы"}</Badge>
+            <span>ID: <code>{hypothesis.id}</code></span><span>Паттерн: не указан</span><span>Версия: <code>{hypothesis.version}</code></span>
+            {result && <span>Расчёт: {new Date(result.assessmentTime).toLocaleString("ru", { timeZone: "Europe/Moscow" })}</span>}</div></div>
+          <div className={assess.headerActions}><Button disabled title={unavailable}>Провести интервью</Button>
+            <Button variant="secondary" disabled={busy || view.historical || !hypothesis.scope} onClick={() => setTab("data")}>Подтвердить факты</Button></div></header>
+        {view.historical && <div className={op.historyNotice}><span>Просмотр сохранённого снимка. Изменение данных недоступно.</span><Link href={href}>К текущей оценке</Link></div>}
         {view.stale && <Alert tone="info">Данные изменились после расчёта. Пересчитайте FEASIBILITY.</Alert>}
-        {hypothesis.result && <Feasibility result={hypothesis.result} />}
-        {hypothesis.scope && !view.historical && <div className={styles.tabs}><Button variant="secondary" onClick={() => setTab("data")}>Дополнить данные F1–F5</Button>
-          <Button disabled={busy} onClick={() => void submit("CalculateFeasibility", {})}>{hypothesis.result ? "Пересчитать FEASIBILITY" : "Рассчитать FEASIBILITY"}</Button></div>}
-      </>}
+        {busy && <Alert tone="info">Операция выполняется…</Alert>}
+        {error && !panel && <Alert>{error} <Button variant="quiet" onClick={() => { setLatest(undefined); setError(undefined); read.retry(); }}>Обновить</Button></Alert>}
+        <div className={assess.columns}><div className={assess.main}>
+          <div className={assess.topGrid}><ScopeSummary scope={hypothesis.scope} canEdit={canEditScope} busy={busy} edit={() => open("scope")} />
+            <FeasibilitySummary result={result} stale={view.stale} historical={view.historical} /></div>
+          <div className={`${op.tabs} ${assess.tabs}`} role="group" aria-label="Разделы оценки">
+            <button type="button" aria-label="Оценка" aria-pressed={tab === "assessment"} onClick={() => setTab("assessment")}>Критерии реализуемости (F1–F5)</button>
+            <button type="button" aria-label="Данные F1–F5" aria-pressed={tab === "data"} onClick={() => setTab("data")}>Факты и источники ({view.facts.length})</button>
+            <span aria-disabled="true" title={unavailable}>Вопросы</span>
+            <button type="button" aria-label="История" aria-pressed={tab === "history"} onClick={() => setTab("history")}>История оценки</button>
+          </div>
+          {tab === "assessment" && <>
+            {result ? <FeasibilityCriteria result={result} /> : <section className={op.panel}><h2>Критерии реализуемости</h2><p className={op.empty}>{hypothesis.scope ? "Рассчитайте FEASIBILITY, чтобы получить результаты F1–F5." : "Сначала задайте границы оценки."}</p></section>}
+            {hypothesis.scope && !view.historical && <div className={assess.inlineActions}><Button variant="secondary" disabled={busy} onClick={() => setTab("data")}>Дополнить данные F1–F5</Button>
+              <Button disabled={busy} onClick={() => void submit("CalculateFeasibility", {})}>{result ? "Пересчитать FEASIBILITY" : "Рассчитать FEASIBILITY"}</Button></div>}
+            {result && <section className={op.panel}><h2>Краткое обоснование оценки</h2><p>Расчёт основан на данных выбранных границ и сохранённых правилах движка.</p>
+              <details className={assess.details}><summary>Развернуть сведения о расчёте</summary><p>Состояние совместимости: {result.compatibility}</p><p>Движок: <code>{result.engineVersion}</code></p><p>Конфигурация: <code>{result.configHash}</code></p><p>Хеш результата: <code>{result.resultHash}</code></p><p>Обоснования отдельных критериев и отсутствующие входы доступны в таблице.</p></details></section>}
+          </>}
       {tab === "data" && <Card><h2>Данные F1–F5</h2>{!hypothesis.scope ? <p>Сначала задайте границы оценки.</p> : <>
         {!view.historical && <FactForm key={hypothesis.scope.id} inputs={view.inputs} busy={busy} onSave={fact => submit("AddFeasibilityFact", { fact })} />}
         {view.facts.length ? <ul className={styles.manual}>{view.facts.map(item => <li key={item.id}>
@@ -308,6 +366,21 @@ export function PreviewAssessment({ processId, hypothesisId, version, scope, sna
         {[...view.history].reverse().map(item => <li key={item.id}><Link href={href + "?version=" + hypothesis.version + "&scope=" + item.scopeId + "&snapshot=" + item.id}>
           {new Date(item.assessmentTime).toLocaleString("ru", { timeZone: "Europe/Moscow" })} · {item.id.slice(0, 8)}</Link></li>)}</ul> : <p>Снимков пока нет.</p>}
         {hypothesis.result && <p>Движок <code>{hypothesis.result.engineVersion}</code> · Хеш результата <code>{hypothesis.result.resultHash}</code></p>}</Card>}
+        </div><aside className={assess.rail} aria-label="Риски, действия и связанные данные">
+          <FeasibilityAttention result={result} />
+          <section className={op.panel}><h2>Действия</h2><div className={assess.actionStack}>
+            <Button disabled title={unavailable}>Провести интервью</Button>
+            <Button variant="secondary" disabled={busy || view.historical || !hypothesis.scope} onClick={() => setTab("data")}>Перейти к подтверждению фактов</Button>
+            <Button variant="secondary" disabled={!canEditScope || busy} title={!canEditScope ? "Историческая оценка или текущие границы ещё не рассчитаны" : undefined} onClick={() => open("scope")}>Уточнить scope</Button>
+            <Button variant="secondary" disabled title={unavailable}>Добавить комментарий</Button>
+          </div></section>
+          <section className={`${op.panel} ${assess.related}`}><h2>Связанные данные</h2><dl className={assess.metadata}>
+            <div><dt>Процесс</dt><dd><Link href={"/processes/" + processId}>{view.opportunity.process.processName}</Link></dd></div>
+            <div><dt>Гипотеза</dt><dd><code>{hypothesis.id}</code></dd></div><div><dt>Версия</dt><dd><code>{hypothesis.version}</code></dd></div>
+            {hypothesis.scope && <div><dt>Scope</dt><dd><code>{hypothesis.scope.id}</code></dd></div>}
+            <div><dt>Методика</dt><dd>V2 Preview</dd></div>{result && <div><dt>Последний расчёт</dt><dd>{new Date(result.assessmentTime).toLocaleString("ru", { timeZone: "Europe/Moscow" })}</dd></div>}
+          </dl><div className={assess.relatedValue}>{view.opportunity.value ? <ValuePrimary result={view.opportunity.value} /> : <><h3>VALUE процесса</h3><p>Расчёт ещё не запрошен.</p></>}</div></section>
+        </aside></div>
       {panel && <Drawer title={panel === "scope" ? "Границы оценки" : "Подтверждение данных"} onClose={() => { if (!busy) setPanel(undefined); }}>
         {error && <Alert>{error}</Alert>}
         {panel === "scope" ? <ScopeForm scope={hypothesis.scope} busy={busy} onSave={data => void submit("DefineScope", { scope: data })} /> :
@@ -315,5 +388,6 @@ export function PreviewAssessment({ processId, hypothesisId, version, scope, sna
             confirm={declaration => void submit("ConfirmFeasibilityFact", { factId: panel.id, declaration })} />}
       </Drawer>}
     </>}
-  </PreviewShell>;
+    </div>
+  </PreviewFrame>;
 }
