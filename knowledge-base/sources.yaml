@@ -1,0 +1,46 @@
+schema_version: '1.0'
+release: HYP-02 v0.1
+base_catalog: IMPROVEMENT_PATTERNS_CATALOG v0.2 rev.3
+base_sha256: 4103f4c15cca8c11ba8ca12512edf6168c409599c1827433cec43b2a275ce28c
+status: DRAFT
+sources:
+- id: SRC-DUMAS-2018
+  authors:
+  - Marlon Dumas
+  - Marcello La Rosa
+  - Jan Mendling
+  - Hajo A. Reijers
+  title: Fundamentals of Business Process Management
+  edition: 2
+  year: 2018
+  publisher: Springer
+  doi: 10.1007/978-3-662-56509-4
+  chapter_doi: 10.1007/978-3-662-56509-4_8
+  url: https://doi.org/10.1007/978-3-662-56509-4_8
+  access_url: https://weblibrary.mila.edu.my/upload/ebook/management%20_and_business/2018_Book_FundamentalsOfBusinessProcessM.pdf
+  checked_scope: §8.2.3, pp.315–319; Appendix A, §§A.1–A.7, pp.501–507
+  access_status: TEXT_VERIFIED
+  verification_note: Текст PDF доступен; снимок страницы не получен из-за ограничения размера. Локаторы — печатные
+    номера/разделы, не номера PDF.
+- id: SRC-REIJERS-2005
+  authors:
+  - H.A. Reijers
+  - S. Liman Mansar
+  title: 'Best practices in business process redesign: an overview and qualitative evaluation of successful redesign
+    heuristics'
+  journal: Omega
+  volume: 33
+  issue: 4
+  year: 2005
+  pages: 283–306
+  doi: 10.1016/j.omega.2004.04.012
+  url: https://doi.org/10.1016/j.omega.2004.04.012
+  access_url: https://scispace.com/pdf/best-practices-in-business-process-redesign-an-overview-and-4011djg4w5.pdf
+  checked_scope: §4, §§4.1–4.7; §5; bibliographic first page
+  access_status: TEXT_VERIFIED
+  verification_note: Проверен текст разделов и снимок первой страницы. Не путать с другой статьёй validation of
+    a redesign framework (2005).
+relationship: Два источника описывают пересекающуюся систему эвристик. Не считать две публикации двумя независимыми
+  подтверждениями проблемы процесса.
+evidence_policy: Источники методов — не R/D/I о конкретном процессе; вопросы, признаки, ограничения и метрики ниже
+  являются проектной адаптацией для МЛХ, не цитатами, эмпирическими фактами или обещанием эффекта.

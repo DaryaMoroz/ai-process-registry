@@ -1,0 +1,487 @@
+schema_version: '1.0'
+release: HYP-02 v0.1
+base_catalog: IMPROVEMENT_PATTERNS_CATALOG v0.2 rev.3
+base_sha256: 4103f4c15cca8c11ba8ca12512edf6168c409599c1827433cec43b2a275ce28c
+status: DRAFT
+policy:
+  canonical_precedence: true
+  method_source_is_process_evidence: false
+  candidate_methods_enabled_for_generation: false
+  candidate_methods_available_for_research: true
+  dedup_key:
+  - process_scope
+  - target_object
+  - problem
+  - mechanism
+  dedup_note: Если конкретная мера совпадает с P01–P20, использовать канонический ID; несколько методов/публикаций
+    объединять как происхождение одной гипотезы. Не объединять независимые механизмы. M10 является частным вариантом
+    M09; M12 — M07; M18 может совпасть с M13.
+  minimum_generation_input: Конкретный процесс, его источник, конкретный объект; без наблюдаемого сигнала только
+    L0. Для L1/L2 и запретов действуют все правила канонического каталога. Не присваивать L2 по литературе.
+  mlh_note: Реестр МЛХ содержит агрегированные поля процесса, а не журналы шагов, очередей, разрешений и дефектов.
+    Отсутствующие сведения превращать в вопросы, не в факты.
+  no_scoring: true
+methods:
+- id: H02-M04
+  name: Разделение потоков по типу дела
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P07
+  related_pattern_ids:
+  - P11
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: normal
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.2, с.502, типы дел
+  - source_id: SRC-REIJERS-2005
+    locator: §4.2.1
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Разные виды дел проходят не соответствующие им операции.
+  signals:
+  - Различающиеся результаты и обязательные этапы
+  - Типы дел известны на входе
+  mechanism: Развести маршруты по содержательному типу дела.
+  applicability:
+  - Классы дел имеют объективные признаки
+  - Обязательный минимум сохранён
+  diagnostic_questions:
+  - Какие действия нужны лишь отдельным видам дел?
+  - Как определить вид до начала?
+  constraints:
+  - Не подменять компетенцию классификацией
+  - Проверить пограничные дела
+  expected_effects:
+  - Меньше ненужных этапов
+  - Снижение разброса сроков
+  mapping_boundary: P07 только при обоснованной дифференциации; выделение самостоятельного общего сервиса P11 требует
+    отдельного исследования.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M05
+  name: Удаление бесполезного действия
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P01
+  related_pattern_ids:
+  - P02
+  - P10
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: high
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.2, с.502, исключение операций; §8.2.3, с.317
+  - source_id: SRC-REIJERS-2005
+    locator: §4.2.2
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Операция сохранилась после исчезновения её назначения.
+  signals:
+  - Неиспользуемый промежуточный результат
+  - Повторная операция с тем же назначением
+  mechanism: Исключить конкретное подтверждённо ненужное действие.
+  applicability:
+  - Назначение проверено
+  - Обязательность исключена
+  - Результат не ухудшается
+  diagnostic_questions:
+  - Кто использует результат действия?
+  - Каким документом оно предусмотрено?
+  constraints:
+  - Нельзя отменять обязательный контроль
+  - Не считать совпадение названий доказательством
+  expected_effects:
+  - Меньше операций
+  - Меньше ручных минут
+  mapping_boundary: Для согласовательного решения P02, межпроцессного дубля P10 — отдельная классификация.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M06
+  name: Обработка без ожидания партии
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P08
+  related_pattern_ids: []
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: high
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.2, с.502; §8.2.3, с.317, обработка дел
+  - source_id: SRC-REIJERS-2005
+    locator: §4.2.3
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Дело ждёт дня отправки или накопления партии.
+  signals:
+  - Задержка между готовностью и запуском
+  - Пакетное расписание
+  mechanism: Запускать готовые дела по поступлению там, где это допустимо.
+  applicability:
+  - Есть измеренное ожидание
+  - Сравнены затраты пакетной и непрерывной схемы
+  diagnostic_questions:
+  - Сколько ждёт готовое дело до очередного запуска?
+  - Почему выбран пакет?
+  constraints:
+  - Обязательные интервалы
+  - Пиковая нагрузка на систему
+  expected_effects:
+  - Меньше ожидание
+  - Стабильнее сроки
+  mapping_boundary: Не отменять законные сроки; высокая периодичность сама по себе не сигнал потерь.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M07
+  name: Маршрут для типовых и сложных дел
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P07
+  related_pattern_ids:
+  - P18
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: high
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.2, с.502; §8.2.3, с.317, триаж
+  - source_id: SRC-REIJERS-2005
+    locator: §4.2.4
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Простые и сложные дела конкурируют за одинаковый маршрут.
+  signals:
+  - Различия сложности
+  - Экспертная очередь для типовых запросов
+  mechanism: Выделить объективно различимые варианты исполнения.
+  applicability:
+  - Признаки доступны до выбора
+  - Проверена точность маршрутизации
+  diagnostic_questions:
+  - Как отделить простое дело от сложного?
+  - Что будет при неверной классификации?
+  constraints:
+  - Равенство доступа
+  - Не снижать обязательные проверки
+  expected_effects:
+  - Меньше время типового дела
+  - Доступность экспертного ресурса
+  mapping_boundary: Изменение глубины контроля по риску — P18, не автоматическое следствие P07.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M11
+  name: Независимые этапы одновременно
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P05
+  related_pattern_ids: []
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: high
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.3, с.503; §8.2.3, с.317, параллельность
+  - source_id: SRC-REIJERS-2005
+    locator: §4.3.3
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Независимые работы искусственно следуют друг за другом.
+  signals:
+  - Есть два шага без обмена промежуточными результатами
+  - Ожидание завершения одного перед другим
+  mechanism: Запустить независимые этапы одновременно.
+  applicability:
+  - Проверены информационные и нормативные зависимости
+  - Доступны ресурсы
+  diagnostic_questions:
+  - Что именно требует завершения первого шага?
+  - Будет ли второй шаг бесполезен при отказе первого?
+  constraints:
+  - Обязательный порядок
+  - Гонки записи
+  - Лишняя работа при прекращении дела
+  expected_effects:
+  - Меньше календарное время
+  - Измерить возможный рост трудозатрат
+  mapping_boundary: Не считать многими исполнителями доказательство независимости.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M12
+  name: Отдельная обработка исключений
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P07
+  related_pattern_ids: []
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: normal
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.3, с.503, исключения
+  - source_id: SRC-REIJERS-2005
+    locator: §4.3.4
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Редкие нетиповые дела задерживают основной поток.
+  signals:
+  - Необычные основания требуют эксперта
+  - Очередь типовых дел растёт
+  mechanism: Выделить управляемый маршрут нетиповых дел.
+  applicability:
+  - Есть проверяемые признаки исключений
+  - Назначены эксперт и возврат в основной маршрут
+  diagnostic_questions:
+  - Какие исключения повторяются?
+  - Как типовой поток освобождается без ухудшения исключений?
+  constraints:
+  - Сохранить сроки исключительных дел
+  - Не превращать ветку в бесконтрольную очередь
+  expected_effects:
+  - Меньше блокировка типовых дел
+  - Меньше ошибочная маршрутизация
+  mapping_boundary: Подвид M07; один конкретный маршрут не создаёт вторую гипотезу.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M13
+  name: Сохранение исполнителя по делу
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P06
+  related_pattern_ids:
+  - P12
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: normal
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.4, с.503, закрепление дела
+  - source_id: SRC-REIJERS-2005
+    locator: §4.4.1.1
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: При каждой смене исполнителя заново изучаются материалы дела.
+  signals:
+  - Повторное чтение одного досье
+  - Передачи без самостоятельного вклада
+  mechanism: Закреплять связанные допустимые действия за одним компетентным исполнителем.
+  applicability:
+  - Передачи установлены
+  - Исполнитель обладает полномочиями
+  - Есть замещение
+  diagnostic_questions:
+  - Что приходится заново изучать?
+  - Какие шаги может выполнить тот же специалист?
+  constraints:
+  - Разделение обязанностей
+  - Отпуск и отсутствие исполнителя
+  expected_effects:
+  - Меньше потерь контекста
+  - Меньше передач
+  mapping_boundary: Не путать с координатором M19; исполнение, а не управление.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M14
+  name: Назначение с резервом универсальных специалистов
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P09
+  related_pattern_ids:
+  - P07
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: normal
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.4, с.503–504, гибкое назначение
+  - source_id: SRC-REIJERS-2005
+    locator: §4.4.1.2
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Универсальные специалисты заняты задачами, доступными узким специалистам.
+  signals:
+  - Очереди задач с редкими допусками
+  - Неравномерная доступность работников
+  mechanism: Переназначать допустимые задачи с учётом матрицы компетенций и резерва.
+  applicability:
+  - Есть данные загрузки и квалификации
+  - Подтверждена взаимозаменяемость
+  diagnostic_questions:
+  - Какие задачи доступны нескольким ролям?
+  - Какие задачи может выполнить только универсальный работник?
+  constraints:
+  - Не создавать перегрузку
+  - Не нарушать допуски
+  expected_effects:
+  - Меньше очередей
+  - Выше устойчивость
+  mapping_boundary: P09 при доказанной диспропорции, а не только различии специализации.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M16
+  name: Однозначная ответственность за действие
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P12
+  related_pattern_ids:
+  - P10
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: high
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.4, с.504, распределение ответственности
+  - source_id: SRC-REIJERS-2005
+    locator: §4.4.1.4
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Два подразделения считают друг друга ответственными за результат действия.
+  signals:
+  - Спорные поручения
+  - Перенаправления без решения
+  mechanism: Уточнить владельца результата и правила эскалации.
+  applicability:
+  - Есть фактический конфликт ответственности
+  - Известны действующие полномочия
+  diagnostic_questions:
+  - Кто должен принять результат?
+  - Кто решает спор о назначении?
+  constraints:
+  - Не упразднять совместную компетенцию
+  - Сохранить независимость контроля
+  expected_effects:
+  - Меньше спорных назначений
+  - Предсказуемее завершение
+  mapping_boundary: Совместная ответственность не означает дублирование P10.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M18
+  name: Сокращение необязательных участников
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P06
+  related_pattern_ids:
+  - P02
+  - P12
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: normal
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.4, с.504, число участников
+  - source_id: SRC-REIJERS-2005
+    locator: §4.4.1.6
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Лишние участники увеличивают координацию без необходимого вклада.
+  signals:
+  - Многократные переадресации
+  - Роли без самостоятельного результата
+  mechanism: Устранить подтверждённо лишние передачи и участие.
+  applicability:
+  - Вклад каждой роли известен
+  - Исключение допустимо
+  diagnostic_questions:
+  - Что теряется без этого участника?
+  - Какие передачи он создаёт?
+  constraints:
+  - Независимые решения
+  - Обязательные эксперты
+  expected_effects:
+  - Меньше передач
+  - Меньше затрат координации
+  mapping_boundary: Для удаления визы — P02, для удаления отдельной операции — P01; не дублировать M13 при том же
+    изменении.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M22
+  name: Делегирование конкретного решения
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P02
+  related_pattern_ids:
+  - P12
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: high
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.4, с.505; §8.2.3, с.317, полномочия
+  - source_id: SRC-REIJERS-2005
+    locator: §4.4.2.2
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Рутинное решение ожидает вышестоящую визу.
+  signals:
+  - Формализуемые решения с длительным ожиданием
+  - Распорядительный документ допускает делегирование
+  mechanism: Передать разрешённое решение компетентной роли с ясными пределами.
+  applicability:
+  - Предмет решения известен
+  - Делегирование юридически допустимо
+  - Контроль сохранён
+  diagnostic_questions:
+  - Какое решение требует руководителя?
+  - Может ли оно быть делегировано и на каком основании?
+  constraints:
+  - Не передавать исключительную компетенцию
+  - Установить эскалацию
+  expected_effects:
+  - Меньше ожидание визы
+  - Проверить качество решений
+  mapping_boundary: Если речь о конфликте ответственности, P12; запрет не заменяется предложением исключения.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M24
+  name: Локальная актуализируемая копия сведений
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P14
+  related_pattern_ids:
+  - P03
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: high
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.5, с.505, буферизация информации
+  - source_id: SRC-REIJERS-2005
+    locator: §4.5.2
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Каждое дело повторно ждёт внешнего запроса стабильных сведений.
+  signals:
+  - Повторные запросы одного справочника
+  - Ожидание ответа внешней ИС
+  mechanism: Организовать разрешённый обмен обновлениями с ограничением срока актуальности копии.
+  applicability:
+  - Есть авторитетный источник
+  - Разрешено хранение и обновление
+  - Определён допустимый возраст данных
+  diagnostic_questions:
+  - Как часто меняется информация?
+  - Когда копия считается устаревшей?
+  constraints:
+  - Минимизация данных
+  - Отзыв доступа и обновлений
+  - Не использовать устаревшую копию
+  expected_effects:
+  - Меньше ожидание внешнего запроса
+  - Сравнить расходы хранения
+  mapping_boundary: P14 при автоматическом обмене; P03 лишь при отдельно доказанном повторном ручном вводе.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE
+- id: H02-M29
+  name: Единый стандарт обмена сведениями
+  kind: PATTERN_ENRICHMENT
+  pattern_id: P04
+  related_pattern_ids:
+  - P14
+  - P03
+  candidate_id: null
+  generation_policy: use_under_canonical_rules
+  priority: high
+  source_refs:
+  - source_id: SRC-DUMAS-2018
+    locator: A.7, с.506, стандартный интерфейс
+  - source_id: SRC-REIJERS-2005
+    locator: §4.7.3
+  adaptation_origin: PROJECT_AUTHORED_MLH_APPLICATION
+  problem: Несовместимые формы обмена вызывают возвраты или ручное преобразование.
+  signals:
+  - Разные форматы одного сообщения
+  - Потеря реквизитов при обмене
+  mechanism: Согласовать единую допустимую схему сообщений и отображение реквизитов.
+  applicability:
+  - Сопоставлены минимум два образца и все обязательные реквизиты
+  - Есть согласие владельцев
+  diagnostic_questions:
+  - Какие поля и форматы различаются?
+  - Какие различия юридически обязательны?
+  constraints:
+  - Не терять подписи и идентификаторы
+  - Не унифицировать разные назначения
+  expected_effects:
+  - Меньше преобразований
+  - Меньше возвратов
+  mapping_boundary: P04 для стандартов данных; P14 для отдельного автоматического обмена.
+  effects_status: HYPOTHETICAL
+  evidence_status: METHOD_ONLY_NO_PROCESS_EVIDENCE

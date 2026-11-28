@@ -1,0 +1,189 @@
+schema_version: '1.0'
+release: HYP-02 v0.1
+base_catalog: IMPROVEMENT_PATTERNS_CATALOG v0.2 rev.3
+base_sha256: 4103f4c15cca8c11ba8ca12512edf6168c409599c1827433cec43b2a275ce28c
+status: DRAFT
+files:
+  catalog: canonical.yaml
+  sources: sources.yaml
+  enrichments: enrichments.yaml
+  candidates: candidates.yaml
+policy:
+  canonical_precedence: true
+  method_source_is_process_evidence: false
+  candidate_methods_enabled_for_generation: false
+  candidate_methods_available_for_research: true
+  dedup_key:
+  - process_scope
+  - target_object
+  - problem
+  - mechanism
+  dedup_note: Если конкретная мера совпадает с P01–P20, использовать канонический ID; несколько методов/публикаций
+    объединять как происхождение одной гипотезы. Не объединять независимые механизмы. M10 является частным вариантом
+    M09; M12 — M07; M18 может совпасть с M13.
+  minimum_generation_input: Конкретный процесс, его источник, конкретный объект; без наблюдаемого сигнала только
+    L0. Для L1/L2 и запретов действуют все правила канонического каталога. Не присваивать L2 по литературе.
+  mlh_note: Реестр МЛХ содержит агрегированные поля процесса, а не журналы шагов, очередей, разрешений и дефектов.
+    Отсутствующие сведения превращать в вопросы, не в факты.
+  no_scoring: true
+counts:
+  canonical_patterns: 20
+  canonical_rules: 20
+  source_methods: 29
+  enrichments: 13
+  candidates: 16
+  directly_enriched_patterns: 10
+crosswalk:
+- pattern_id: P01
+  enrichment_ids:
+  - H02-M05
+  related_method_ids:
+  - H02-M08
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P02
+  enrichment_ids:
+  - H02-M22
+  related_method_ids:
+  - H02-M05
+  - H02-M09
+  - H02-M10
+  - H02-M18
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P03
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M24
+  - H02-M27
+  - H02-M29
+  coverage: CANONICAL_UNCHANGED
+- pattern_id: P04
+  enrichment_ids:
+  - H02-M29
+  related_method_ids:
+  - H02-M02
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P05
+  enrichment_ids:
+  - H02-M11
+  related_method_ids:
+  - H02-M03
+  - H02-M09
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P06
+  enrichment_ids:
+  - H02-M13
+  - H02-M18
+  related_method_ids:
+  - H02-M02
+  - H02-M03
+  - H02-M08
+  - H02-M17
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P07
+  enrichment_ids:
+  - H02-M04
+  - H02-M07
+  - H02-M12
+  related_method_ids:
+  - H02-M14
+  - H02-M21
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P08
+  enrichment_ids:
+  - H02-M06
+  related_method_ids:
+  - H02-M09
+  - H02-M20
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P09
+  enrichment_ids:
+  - H02-M14
+  related_method_ids:
+  - H02-M15
+  - H02-M20
+  - H02-M21
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P10
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M05
+  - H02-M16
+  - H02-M27
+  coverage: CANONICAL_UNCHANGED
+- pattern_id: P11
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M04
+  - H02-M15
+  - H02-M17
+  - H02-M28
+  coverage: CANONICAL_UNCHANGED
+- pattern_id: P12
+  enrichment_ids:
+  - H02-M16
+  related_method_ids:
+  - H02-M03
+  - H02-M13
+  - H02-M17
+  - H02-M18
+  - H02-M19
+  - H02-M22
+  - H02-M28
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P13
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M25
+  coverage: CANONICAL_UNCHANGED
+- pattern_id: P14
+  enrichment_ids:
+  - H02-M24
+  related_method_ids:
+  - H02-M03
+  - H02-M26
+  - H02-M27
+  - H02-M29
+  coverage: DIRECT_ENRICHMENT
+- pattern_id: P15
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M25
+  - H02-M26
+  coverage: CANONICAL_UNCHANGED
+- pattern_id: P16
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M25
+  coverage: CANONICAL_UNCHANGED
+- pattern_id: P17
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M01
+  - H02-M10
+  - H02-M23
+  - H02-M25
+  coverage: CANONICAL_UNCHANGED
+- pattern_id: P18
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M01
+  - H02-M07
+  - H02-M10
+  coverage: CANONICAL_UNCHANGED
+- pattern_id: P19
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M02
+  - H02-M19
+  - H02-M25
+  - H02-M26
+  coverage: CANONICAL_UNCHANGED
+- pattern_id: P20
+  enrichment_ids: []
+  related_method_ids:
+  - H02-M01
+  - H02-M21
+  - H02-M23
+  coverage: CANONICAL_UNCHANGED
+source_scope_note: 29 общих эвристик из приложения A Дюма, сопоставленных с разделом 4 статьи; не заявлена исчерпывающая
+  переработка всех методов глав 8.2/8.3, например 7FE и NESTT.
