@@ -193,7 +193,7 @@ function FactForm({ inputs, busy, onSave }: { inputs: FeasibilityInput[]; busy: 
   </form>;
 }
 
-function ConfirmationForm({ fact, descriptor, busy, confirm }: { fact: FeasibilityFact; descriptor: FeasibilityInput; busy: boolean;
+export function ConfirmationForm({ fact, descriptor, busy, confirm }: { fact: FeasibilityFact; descriptor: FeasibilityInput; busy: boolean;
   confirm: (declaration: Record<string, unknown>) => void }) {
   const used = [fact.confirmation, ...(fact.additionalConfirmations ?? [])].map(item => item?.domain);
   const domains = Object.keys(descriptor.roles).filter(item => !used.includes(item));

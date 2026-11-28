@@ -5,15 +5,15 @@ import styles from "./registry-preview.module.css";
 import workspace from "./workspace-preview.module.css";
 
 // Shared V2 Preview frame; S-01 retains its original navigation and layout.
-export function PreviewFrame({ children, processesHref, hypothesesHref, active = "registry" }: { children: ReactNode; processesHref: string | null; hypothesesHref?: string; active?: "registry" | "processes" }) {
-  if (active === "processes") return <div className={`${styles.frame} ${workspace.frame}`}>
+export function PreviewFrame({ children, processesHref, hypothesesHref, active = "registry" }: { children: ReactNode; processesHref: string | null; hypothesesHref?: string; active?: "registry" | "processes" | "interviews" }) {
+  if (active === "processes" || active === "interviews") return <div className={`${styles.frame} ${workspace.frame}`}>
     <aside className={`${styles.sidebar} ${workspace.sidebar}`}>
       <Link href="/registry" className={styles.brand}><span className={styles.brandIcon}><LayoutList size={18} aria-hidden="true" /></span><span>Анализ процессов<small>Методика 2.0 · Preview</small></span></Link>
       <nav aria-label="Основные разделы">
         <Link href="/registry"><ClipboardList size={18} aria-hidden="true" />Реестр</Link>
-        <Link href={processesHref ?? "/processes"} aria-current={hypothesesHref ? undefined : "page"} className={hypothesesHref ? undefined : styles.activeItem}><Workflow size={18} aria-hidden="true" />Процессы</Link>
+        <Link href={processesHref ?? "/processes"} aria-current={hypothesesHref || active === "interviews" ? undefined : "page"} className={hypothesesHref || active === "interviews" ? undefined : styles.activeItem}><Workflow size={18} aria-hidden="true" />Процессы</Link>
         {hypothesesHref && <Link href={hypothesesHref} aria-current="location" className={styles.activeItem}><Files size={18} aria-hidden="true" />Гипотезы</Link>}
-        <span aria-disabled="true" title="Раздел пока недоступен в Preview"><FileText size={18} aria-hidden="true" />Интервью</span>
+        {active === "interviews" ? <span aria-current="page" className={styles.activeItem}><FileText size={18} aria-hidden="true" />Интервью</span> : <span aria-disabled="true" title="Раздел пока недоступен в Preview"><FileText size={18} aria-hidden="true" />Интервью</span>}
         <span aria-disabled="true" title="Раздел пока недоступен в Preview"><BarChart3 size={18} aria-hidden="true" />Результаты</span>
         <span aria-disabled="true" title="Экспорт пока недоступен в Preview"><Download size={18} aria-hidden="true" />Экспорт</span>
       </nav>
