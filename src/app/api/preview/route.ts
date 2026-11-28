@@ -3,6 +3,7 @@ import { ApplicationError, safeError } from "@/server/errors";
 import { checkedId, object, readOpportunity, readWorkspace, recalculate } from "@/server/preview/service";
 import { loopbackOrigin } from "@/server/preview/origin";
 import { hypothesisOperation } from "@/server/preview/hypotheses";
+import { configuredHypothesisProvider, generateHypotheses } from "@/server/preview/hypothesis-generation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +20,11 @@ export async function POST(request: Request) {
     if (body.length > 262144) throw new ApplicationError("PREVIEW_INPUT_TOO_LARGE", "Запрос слишком велик.", 413);
     const data = object(JSON.parse(body));
     switch (data.operation) {
+      case "GenerateHypotheses": {
+        const opportunity = readOpportunity(checkedId(data.processId));
+        const approved = new Set((process.env.REGISTRY_HYP_APPROVED_PATTERNS ?? "").split(",").map(id => id.trim()));
+        return json(await generateHypotheses(opportunity.process, approved, configuredHypothesisProvider));
+      }
       case "ReadHypotheses":
       case "CreateHypothesis":
       case "ReadHypothesis":

@@ -5,7 +5,7 @@ import { ChevronRight, ExternalLink, Plus, Search, Workflow } from "lucide-react
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "@/shared/api";
 import { Alert, Badge, Button, Card, Drawer, Skeleton } from "@/shared/ui";
-import { feasibilityNames, type FeasibilityFact, type FeasibilityInput, type FeasibilityResult, type HypothesisAssessment, type HypothesisWorkspace, type Scope } from "./contract";
+import { feasibilityNames, type FeasibilityFact, type FeasibilityInput, type FeasibilityResult, type HypothesisAssessment, type HypothesisGeneration, type HypothesisWorkspace, type Scope } from "./contract";
 import { request, useRead, ValuePrimary } from "./Preview";
 import styles from "./preview.module.css";
 import { PreviewFrame } from "./PreviewFrame";
@@ -68,6 +68,7 @@ export function PreviewHypotheses({ processId }: { processId: string }) {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [generated, setGenerated] = useState<HypothesisGeneration>();
   const [search, setSearch] = useState("");
   const [availability, setAvailability] = useState("all");
   const [version, setVersion] = useState("all");
@@ -91,6 +92,13 @@ export function PreviewHypotheses({ processId }: { processId: string }) {
     } catch (failure) { setError(errorMessage(failure)); }
     finally { setBusy(false); }
   }
+  async function generate() {
+    if (busy) return;
+    setBusy(true); setError(undefined); setGenerated(undefined);
+    try { setGenerated(await request<HypothesisGeneration>("GenerateHypotheses", { processId })); }
+    catch (failure) { setError(errorMessage(failure)); }
+    finally { setBusy(false); }
+  }
   return <PreviewFrame active="processes" processesHref={queueHref} context={{ process: processId }} hypothesesActive>
     <div className={hyp.page}>
       <div className={op.context}><nav aria-label="Путь"><Link href={queueHref}>Процессы</Link><ChevronRight size={13} aria-hidden="true" />
@@ -110,7 +118,7 @@ export function PreviewHypotheses({ processId }: { processId: string }) {
         <nav className={op.tabs} aria-label="Разделы гипотез"><button type="button" aria-pressed="true">Гипотезы ({view.hypotheses.length})</button>
           <span aria-disabled="true" title="Сравнение оценок пока недоступно в API">Оценка и сравнение</span><span aria-disabled="true" title="Общая история гипотез пока недоступна в API">История изменений</span></nav>
         <section className={hyp.list} aria-label="Список гипотез">
-          <div className={hyp.toolbar}><Button aria-label="Создать гипотезу" onClick={() => { setError(undefined); setCreating(true); }}><Plus size={16} aria-hidden="true" />Добавить гипотезу</Button>
+          <div className={hyp.toolbar}><Button aria-label="Создать гипотезу" onClick={() => { setError(undefined); setGenerated(undefined); setCreating(true); }}><Plus size={16} aria-hidden="true" />Добавить гипотезу</Button>
             <select aria-label="Состояние расчёта" value={availability} onChange={event => setAvailability(event.target.value)}><option value="all">Все состояния</option>{Object.entries(availabilityLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
             <select aria-label="Паттерн" disabled title="Источник паттерна не предоставляется API"><option>Все паттерны</option></select>
             <select aria-label="Версия" value={version} onChange={event => setVersion(event.target.value)}><option value="all">Все версии</option>{versions.map(id => <option key={id} value={id}>{id.slice(0, 8)}</option>)}</select>
@@ -132,9 +140,27 @@ export function PreviewHypotheses({ processId }: { processId: string }) {
     </div>
     {creating && <Drawer title="Создать гипотезу" onClose={() => { if (!busy) setCreating(false); }}>
       {error && <Alert>{error}</Alert>}
+      <Button variant="secondary" onClick={generate} disabled={busy}>Сформировать варианты</Button>
+      {busy && <p role="status">Выполняется запрос…</p>}
+      {generated?.status === "NO_APPROVED_PATTERNS" && <p role="status">Для генерации пока нет допущенных паттернов.</p>}
+      {generated?.status === "NO_MATCH" && <p role="status">Для данных этого процесса подходящих вариантов не найдено.</p>}
+      {generated?.status === "GENERATED" && <section aria-label="Предложенные гипотезы">
+        <h3>Кандидаты для проверки (L0)</h3>
+        {generated.hypotheses.map(item => <article key={item.knowledge.patternId}>
+          <h4>{item.title}</h4>
+          <dl>
+            <dt>Возможная проблема</dt><dd>{item.problem}</dd>
+            <dt>Предлагаемое улучшение</dt><dd>{item.improvement}</dd>
+            <dt>Обоснование</dt><dd>Условие применимости: {item.rationale}</dd>
+            <dt>Факт из реестра</dt><dd>{item.evidence.label}: «{item.evidence.value}» ({registry?.fileName}, {registry?.sheetName}, строка {registry?.rowNumber})</dd>
+            <dt>Потенциальный эффект</dt><dd>{item.potentialEffect}</dd>
+            <dt>Источник знания</dt><dd>{item.knowledge.patternId} · {item.knowledge.catalog}</dd>
+            <dt>Недостающие данные</dt><dd><ul>{item.missingData.map((data, index) => <li key={index}>{data}</li>)}</ul></dd>
+          </dl>
+        </article>)}
+      </section>}
       <form className={styles.form} onSubmit={create}><label>Название<input name="title" maxLength={200} required /></label>
         <label>Описание<textarea name="description" maxLength={2500} required /></label>
-        <p className={hyp.subtle}>Ручное создание. Выбор из библиотеки паттернов пока недоступен.</p>
         <Button type="submit" disabled={busy}>Сохранить гипотезу</Button></form>
     </Drawer>}
   </PreviewFrame>;

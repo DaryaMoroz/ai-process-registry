@@ -51,6 +51,15 @@ export type FeasibilityResult = Omit<NonNullable<Opportunity["value"]>, "baselin
 };
 export type HypothesisSummary = { id: string; version: string; title: string; description: string; scope: Scope | null; result: FeasibilityResult | null };
 export type HypothesisWorkspace = { opportunity: Opportunity; hypotheses: HypothesisSummary[] };
+export type GeneratedHypothesis = {
+  title: string; problem: string; improvement: string; rationale: string; potentialEffect: string; missingData: string[];
+  knowledge: { patternId: string; catalog: string };
+  evidence: { label: string; value: string; sourceReferenceIds: string[] };
+};
+export type HypothesisGeneration = {
+  status: "GENERATED" | "NO_MATCH" | "NO_APPROVED_PATTERNS";
+  hypotheses: GeneratedHypothesis[];
+};
 export type HypothesisAssessment = { opportunity: Opportunity; hypothesis: HypothesisSummary; revision: string;
   facts: FeasibilityFact[]; inputs: FeasibilityInput[]; historical: boolean; stale: boolean;
   history: { id: string; scopeId: string; assessmentTime: string }[] };
