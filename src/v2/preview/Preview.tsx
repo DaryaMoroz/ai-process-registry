@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Database, Layers3, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight, Database, FileSpreadsheet, Info, Layers3, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, Badge, Button, Card, Drawer, Skeleton } from "@/shared/ui";
 import { SourceDrawer, displayValue } from "@/features/source/SourceDrawer";
 import { errorMessage } from "@/shared/api";
-import { fields, type Criterion, type Opportunity, type Screening, type Workspace } from "./contract";
+import { fields, type Criterion, type HypothesisWorkspace, type Opportunity, type Screening, type Workspace } from "./contract";
 import layout from "../workspace/workspace.module.css";
 import styles from "./preview.module.css";
+import { PreviewFrame } from "./PreviewFrame";
+import opportunity from "./opportunity-preview.module.css";
 
 function workspaceHref(registry?: string | null) {
   return "/processes" + (registry ? "?registryVersion=" + encodeURIComponent(registry) : "");
@@ -183,6 +185,7 @@ function DataForms({ view, busy, submit }: { view: Opportunity; busy: boolean;
 
 export function PreviewOpportunity({ id, snapshot, initialTab }: { id: string; snapshot?: string; initialTab?: string }) {
   const read = useRead(() => request<Opportunity>("ReadOpportunity", { processId: id, snapshot }), id + (snapshot ?? ""));
+  const hypotheses = useRead(() => request<HypothesisWorkspace>("ReadHypotheses", { processId: id }), snapshot ? null : id);
   const [latest, setLatest] = useState<Opportunity>();
   const [tab, setTab] = useState(initialTab ?? "opportunity");
   const [busy, setBusy] = useState(false);
@@ -201,35 +204,71 @@ export function PreviewOpportunity({ id, snapshot, initialTab }: { id: string; s
     } catch (failure) { setError(errorMessage(failure)); return false; }
     finally { setBusy(false); }
   }
-  return <PreviewShell active="processes" registry={registry?.registryVersionId}>
-    <Link href={workspaceHref(registry?.registryVersionId)}>← К списку процессов</Link>
+  return <PreviewFrame active="processes" processesHref={workspaceHref(registry?.registryVersionId)}>
+    <div className={opportunity.page}>
+    <div className={opportunity.context}><nav aria-label="Путь"><Link href={workspaceHref(registry?.registryVersionId)}>Процессы</Link><ChevronRight size={13} aria-hidden="true" /><span aria-current="page">{view?.process.processName ?? "Карточка процесса"}</span></nav>
+      {registry && <span className={opportunity.registry}><FileSpreadsheet size={16} aria-hidden="true" />{registry.fileName}</span>}<span className={opportunity.muted}>V2 Preview</span></div>
     {read.error ? <Alert retry={read.retry}>{read.error}</Alert> : !view || !registry ? <Skeleton /> : <>
-      <header className={layout.pageHeader}><div><p className={layout.muted}>{registry.officialProcessCode} · {registry.sheetName} · строка {registry.rowNumber}</p>
-        <h1>{view.process.processName}</h1></div><Badge tone={snapshot ? "warning" : "info"}>{snapshot ? "Исторический снимок" : "V2 Preview"}</Badge></header>
-      {!snapshot && <Link className="button button-secondary" href={"/processes/" + id + "/hypotheses"}>Гипотезы процесса</Link>}
-      {snapshot && <Link href={"/processes/" + id}>Вернуться к текущему результату</Link>}
-      <div className={styles.tabs} role="group" aria-label="Разделы карточки">
-        {Object.entries({ opportunity: "Возможности", data: "Данные", history: "История" }).map(([key, label]) =>
-          <Button key={key} variant={tab === key ? "primary" : "secondary"} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</Button>)}
-      </div>
+      <header className={opportunity.header}>
+        <div className={opportunity.identity}><div className={opportunity.title}><h1>{view.process.processName}</h1><Badge>Процесс</Badge>{snapshot && <Badge tone="warning">Исторический снимок</Badge>}</div>
+          <p className={opportunity.muted}>Владелец процесса: <strong>{view.owner ?? "Не указан"}</strong></p></div>
+        <dl className={opportunity.metadata}><div><dt>ID:</dt><dd>{view.process.processId}</dd></div>
+          {registry.officialProcessCode && <div><dt>Код:</dt><dd>{registry.officialProcessCode}</dd></div>}
+          <div><dt>Лист:</dt><dd>{registry.sheetName}</dd></div><div><dt>Строка:</dt><dd>{registry.rowNumber}</dd></div>
+          <div><dt>Методика:</dt><dd>V2 Preview</dd></div>{current && <div><dt>Расчёт:</dt><dd>{new Date(current.assessmentTime).toLocaleString("ru", { timeZone: "Europe/Moscow" })}</dd></div>}
+          <div><dt>Версия реестра:</dt><dd>{registry.registryVersionId}</dd></div></dl>
+        <Link className={`button button-secondary ${opportunity.outline}`} href={workspaceHref(registry.registryVersionId)}><ArrowLeft size={15} aria-hidden="true" />К списку процессов</Link>
+      </header>
+      {snapshot && <div className={opportunity.historyNotice}><Badge tone="warning">Исторический результат</Badge><Link href={"/processes/" + id}>Вернуться к текущему результату</Link></div>}
+      <nav className={opportunity.tabs} aria-label="Разделы карточки">
+        <button type="button" aria-pressed={tab === "opportunity"} onClick={() => setTab("opportunity")}>Возможность процесса</button>
+        {!snapshot ? <Link aria-label="Гипотезы процесса" href={"/processes/" + id + "/hypotheses"}>Гипотезы улучшения{hypotheses.data ? ` (${hypotheses.data.hypotheses.length})` : ""}</Link> : <span aria-disabled="true" title="Для исторического снимка список гипотез не предоставляется">Гипотезы улучшения</span>}
+        <button type="button" aria-pressed={tab === "data"} onClick={() => setTab("data")}>Данные и источники</button>
+        <button type="button" aria-label="История" aria-pressed={tab === "history"} onClick={() => setTab("history")}>История анализа</button>
+      </nav>
       {busy && <Alert tone="info">Идёт расчёт V2…</Alert>}
       {error && <Alert>{error} <Button variant="quiet" onClick={() => { setLatest(undefined); setError(null); read.retry(); }}>Обновить карточку</Button></Alert>}
       {tab === "opportunity" && <>
-        <div className={styles.overview}><Card><h2>Screening · V1/V2</h2><ScreeningBadge screening={view.screening} />
-          {view.screening?.warnings.length ? <p>Проверьте, что трудоёмкость отражает активные человеко-часы.</p> : null}</Card>
-          <Card>{current ? <ValuePrimary result={current} /> : <><h2>VALUE · V1–V5</h2><p>Расчёт ещё не запрошен.</p>
-            <Button disabled={busy} onClick={() => void submit("Calculate", {})}>Рассчитать VALUE</Button></>}</Card></div>
-        {current && <Card><h2>Критерии VALUE</h2><div className={layout.tableScroll}><table className={styles.criteria}>
-          <thead><tr><th scope="col">Критерий</th><th scope="col">Балл</th><th scope="col">Состояние</th><th scope="col">Обоснование</th></tr></thead>
-          <tbody>{current.criteria.map(item => <tr key={item.id}><th scope="row">{item.id} · {names[item.id]}</th>
-            <td>{item.score ?? "—"}</td><td>{item.conflict ? "Конфликт" : item.score === null ?
-              item.reasons.map(reason => reasons[reason]).find(Boolean) ?? "Недостаточно данных" : "Рассчитан"}</td>
-            <td><Button variant="quiet" onClick={() => setEvidence(item)}>Подробнее</Button></td></tr>)}</tbody>
-        </table></div></Card>}
-        {!snapshot && current && <div><Button onClick={() => setTab("data")}>Дополнить данные</Button></div>}
-        <Card><h2>Качество исходных данных · {view.process.dataQualityIssues.length}</h2>
-          {view.process.dataQualityIssues.length ? <ul>{view.process.dataQualityIssues.map(issue => <li key={issue.id}>{issue.message}{" "}
-            {issue.sourceReferenceIds[0] && <Button variant="quiet" onClick={() => setSource(issue.sourceReferenceIds[0])}>Источник</Button>}</li>)}</ul> : <p>Замечаний нет.</p>}</Card>
+        <div className={opportunity.topGrid}>
+          <section className={opportunity.panel}><h2>Скрининг (V1 / V2)</h2><div className={opportunity.screeningGrid}>
+            <div>{(["V1", "V2"] as const).map(key => <div className={opportunity.screeningRow} key={key}><span className={opportunity.key}>{key}</span><span>{names[key]}</span><span className={opportunity.scoreCell} data-known={view.screening?.[key === "V1" ? "v1" : "v2"] != null}>{view.screening?.[key === "V1" ? "v1" : "v2"] ?? "—"}{view.screening?.[key === "V1" ? "v1" : "v2"] != null ? " / 5" : ""}</span></div>)}</div>
+            <div className={opportunity.priority}><h3>Итог скрининга</h3><span className={opportunity.priorityBadge} data-priority={view.screening?.priority ?? "none"}>{view.screening ? priorityLabels[view.screening.priority] ?? view.screening.priority : "Ожидает расчёта"}</span><p className={opportunity.muted}>Первичный отбор, не VALUE</p></div>
+          </div>{view.screening?.warnings.length ? <p className={opportunity.notice}>Проверьте, что трудоёмкость отражает активные человеко-часы.</p> : null}</section>
+          <section className={opportunity.panel}><h2>Сигналы возможности (Opportunity Signals)</h2><div className={opportunity.unavailable}><Info size={18} aria-hidden="true" /><div><strong>Нет данных от Backend</strong><p>Отдельные сигналы возможностей пока не предоставляются текущим API.</p></div></div></section>
+        </div>
+        <div className={opportunity.valueGrid}>
+          <section className={opportunity.panel}><div className={opportunity.sectionHead}><h2>Ценность процесса (Process Value Baseline)</h2><span className={opportunity.techLabel}>Методика V2 · детерминированный расчёт</span></div>
+            {current ? <div className={opportunity.tableScroll}><table className={opportunity.table}>
+              <thead><tr><th scope="col">Критерий</th><th scope="col">Результат</th><th scope="col">Состояние данных</th><th scope="col">Основание (кратко)</th></tr></thead>
+              <tbody>{current.criteria.map(item => <tr key={item.id}><th scope="row"><span className={opportunity.key}>{item.id}</span><strong>{item.id} · {names[item.id] ?? item.id}</strong></th>
+                <td><span className={opportunity.scoreCell} data-known={item.score !== null}>{item.score === null ? "—" : `${item.score} / 5`}</span></td>
+                <td><span className={opportunity.criterionState} data-state={item.conflict ? "conflict" : item.score === null ? "missing" : "calculated"}>{item.conflict ? "Конфликт" : item.score === null ? item.reasons.map(reason => reasons[reason]).find(Boolean) ?? "Недостаточно данных" : "Рассчитан"}</span></td>
+                <td><div className={opportunity.basis}><span>{item.reasons.length ? item.reasons.map(reason => reasons[reason] ?? reason).join("; ") : item.rule}</span><Button variant="quiet" onClick={() => setEvidence(item)}>Подробнее</Button></div></td></tr>)}</tbody>
+            </table></div> : <p className={opportunity.empty}>Расчёт ещё не запрошен. Результаты критериев появятся после расчёта на сервере.</p>}
+            {!snapshot && current && <div className={opportunity.panelActions}><Button onClick={() => setTab("data")}>Дополнить данные</Button></div>}
+          </section>
+          <section className={`${opportunity.panel} ${opportunity.valueSummary}`}><h2>VALUE (Process Value)</h2>
+            {current ? <>
+              {current.compatibility !== "COMPATIBLE" ? <p className={opportunity.notice}>Агрегирование недоступно · {current.compatibility}</p> : !current.aggregate || current.aggregate.knownCount === 0 ? <p className={opportunity.empty}>Недостаточно данных</p> : <p className={opportunity.valueNumber}>{current.aggregate.fullScore ?? current.aggregate.range.join("–")} <small>/ 25</small></p>}
+              {current.compatibility === "COMPATIBLE" && current.aggregate && <><div className={opportunity.progress} role="progressbar" aria-label="Покрытие VALUE" aria-valuemin={0} aria-valuemax={100} aria-valuenow={current.aggregate.coverage * 100}><span style={{ width: `${current.aggregate.coverage * 100}%` }} /></div>
+                <div className={opportunity.coverage}><span>Сумма известных: <strong>{current.aggregate.knownCount > 0 ? current.aggregate.knownSum : "—"}</strong></span><span>Покрытие: <strong>{new Intl.NumberFormat("ru", { style: "percent" }).format(current.aggregate.coverage)}</strong></span></div>
+                <div className={opportunity.summaryRows}><span>Известные критерии <strong>{current.aggregate.knownCount} / 5</strong></span></div></>}
+              {current.stage && <Badge>{stages[current.stage] ?? current.stage}</Badge>}
+            </> : <><p className={opportunity.empty}>Расчёт ещё не запрошен.</p>{!snapshot && <Button disabled={busy} onClick={() => void submit("Calculate", {})}>Рассчитать VALUE</Button>}</>}
+          </section>
+        </div>
+        {!snapshot && <section className={opportunity.panel}><div className={opportunity.sectionHead}><h2>Гипотезы улучшения{hypotheses.data ? ` (${hypotheses.data.hypotheses.length})` : ""}</h2><Link className="button button-primary" href={"/processes/" + id + "/hypotheses"}><Plus size={16} aria-hidden="true" />Открыть / добавить гипотезу</Link></div>
+          {hypotheses.error ? <Alert retry={hypotheses.retry}>{hypotheses.error}</Alert> : !hypotheses.data ? <p role="status" className={opportunity.empty}>Загрузка гипотез…</p> : <div className={opportunity.tableScroll}><table className={opportunity.table}>
+            <thead><tr><th scope="col">ID</th><th scope="col">Гипотеза улучшения</th><th scope="col">Паттерн</th><th scope="col">Версия</th><th scope="col">Область оценки / результат</th><th scope="col">FEASIBILITY</th><th scope="col">Действие</th></tr></thead>
+            <tbody>{hypotheses.data.hypotheses.map(item => { const result = item.scope && item.result?.compatibility === "COMPATIBLE" ? item.result.aggregate : null; return <tr key={item.id}><td className={opportunity.identifier}>{item.id}</td><th scope="row"><strong>{item.title}</strong><p className={opportunity.muted}>{item.description}</p></th><td title="Паттерн не предоставляется текущим API">—</td><td>{item.version}</td>
+              <td>{item.scope ? <><span>{item.result ? "Результат получен" : "Расчёт не запрошен"}</span><small className={opportunity.identifier}>Scope: {item.scope.id}</small></> : "Область не задана"}</td>
+              <td>{result && result.knownCount > 0 ? `${result.fullScore ?? result.range.join("–")} / 25` : "—"}</td><td><Link className={`button button-secondary ${opportunity.outline}`} href={"/processes/" + id + "/hypotheses/" + item.id}>Открыть оценку</Link></td></tr>; })}
+              {!hypotheses.data.hypotheses.length && <tr><td colSpan={7}>Гипотез пока нет. Добавьте вариант улучшения в рабочем пространстве гипотез.</td></tr>}</tbody>
+          </table></div>}
+        </section>}
+        <section className={opportunity.panel}><h2>Качество исходных данных · {view.process.dataQualityIssues.length}</h2>
+          {view.process.dataQualityIssues.length ? <ul className={opportunity.issues}>{view.process.dataQualityIssues.map(issue => <li key={issue.id}>{issue.message}{" "}
+            {issue.sourceReferenceIds[0] && <Button variant="quiet" onClick={() => setSource(issue.sourceReferenceIds[0])}>Источник</Button>}</li>)}</ul> : <p>Замечаний нет.</p>}</section>
       </>}
       {tab === "data" && <>
         {!snapshot && <DataForms view={view} submit={submit} busy={busy} />}
@@ -254,5 +293,6 @@ export function PreviewOpportunity({ id, snapshot, initialTab }: { id: string; s
       {evidence.evidence.map(item => <p key={item}>{item}</p>)}
     </Drawer>}
     {source && <SourceDrawer key={source} sourceReferenceId={source} onClose={() => setSource(null)} />}
-  </PreviewShell>;
+    </div>
+  </PreviewFrame>;
 }
