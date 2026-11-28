@@ -1,8 +1,8 @@
-# Registry Agent — Slice 02
+# Registry Agent
 
 Локальный пилот анализа реестра процессов: Excel registry upload → выбор процесса → Process Card → детерминированный PRE-SCORE по V1–V5 / F1–F5.
 
-Текущая версия поддерживает partial-score semantics, агрегацию осей VALUE / FEASIBILITY, explainability и evidence, отдельное отображение risks/conflicts/blockers и versioned snapshots. Активная методика runtime — `1.1`.
+Runtime v1.1 используется по умолчанию и поддерживает неполные оценки, две оси VALUE и FEASIBILITY, объяснения, источники и версионированные снимки. В этой ветке также доступен [локальный V2 Preview](PREVIEW.md) с отдельным хранилищем. Эталонный [пакет UX/UI v0.3 и семь эскизов](frontend/design-reference/v0.3/README.md) находятся в репозитории.
 
 ## Запуск
 
@@ -14,6 +14,15 @@ npm run dev
 ```
 
 Откройте `http://127.0.0.1:3000/registry`, загрузите `.xlsx`/`.xlsm`, выберите лист и процесс. Scoring запускается backend при первом открытии карточки. Исходный файл не пересохраняется; macros и Excel recalculation отсутствуют.
+
+Для запуска V2 Preview в PowerShell:
+
+```powershell
+$env:REGISTRY_V2_PREVIEW = '1'
+npm.cmd run dev -- --port 3014
+```
+
+Откройте [V2 Preview](http://127.0.0.1:3014/registry). Порядок проверки и объём Preview описаны в [PREVIEW.md](PREVIEW.md).
 
 ## Проверки
 

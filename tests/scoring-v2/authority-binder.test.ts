@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import { bindAuthorityRecordsV2, evaluateConfirmationAuthorityV2, evaluateContextQualificationV2, filterOwnerPropositionsV2 } from "../../src/server/scoring-v2/authority";
 import { ASSESSMENT_INPUT_VERSION, assessmentSnapshotHash, bindAssessmentV2, requalifyAssessmentInputV1 } from "../../src/server/scoring-v2/binder";
 import { captureInputData } from "../../src/server/scoring-v2/input-data";
+import { evaluateAxisPairV2, evaluateScoringRulesV2, evaluateV2 } from "../../src/server/scoring-v2/rule-engine";
+import { archiveSnapshotV2, planAuthorityInvalidationV2, replaySnapshotV2 } from "../../src/server/scoring-v2/snapshot-runtime";
+import { sha256 } from "../../src/server/scoring-v2/loader";
 import { validateConfigV2 } from "../../src/server/scoring-v2/validator";
 import { decimal as parseDecimal, encodeDecimal } from "../../src/server/scoring-v2/numeric";
 import { frozenCandidate } from "./mutations";
+import { fixture as feasibilityFixture } from "./f1-fixtures";
 
 const compilation = validateConfigV2(frozenCandidate());
 if (!compilation.ok) throw new Error("Expected the frozen B2 package to compile.");
@@ -417,6 +421,225 @@ describe("C1 VALUE consumer bindings", () => {
     if (!result.ok) throw new Error(result.code);
     return result.bound;
   }
+  const runtimeBuild = { engine_version: versions.engine_version, build_sha256: sha256("c3 fixture build") };
+  function archive(input: unknown, sources: Parameters<typeof archiveSnapshotV2>[3] = []) {
+    const result = archiveSnapshotV2(input, config, runtimeBuild, sources);
+    if (!result.ok) throw new Error(result.code + ": " + result.reason);
+    return result;
+  }
+  it("C3 replays canonical bytes with mixed origins and invalidates an unselected fallback when a primary appears", () => {
+    const manual = confirmed("manual", pointer("V3", "manual_work_share_percent"), "percent", decimal("35"));
+    const fallback = confirmed("rare", pointer("V5", "problematicity_level"), "not_applicable", "rare");
+    const primary = confirmed("primary", pointer("V5", "problem_case_share_percent"), "percent", decimal("30"));
+    const beforeRequest = bind([manual, fallback]).request;
+    const before = archive(beforeRequest);
+    const initialReplay = replaySnapshotV2(before.archive, config.packageIdentity, runtimeBuild);
+    if (!initialReplay.ok) throw new Error(initialReplay.reason);
+    const changed = bind([manual, fallback, primary]).request;
+    const updatedInput = { ...changed.input_snapshot, ref: ref("InputSnapshot", "next-input") };
+    const current = { ...changed, proposed_snapshot_identity: ref("AxisSnapshot", "next"), input_snapshot: updatedInput,
+      input_snapshot_ref: updatedInput.ref, input_snapshot_sha256: assessmentSnapshotHash(updatedInput),
+      reuse_candidate_refs: [before.result.snapshot_ref] };
+    const next = archive(current, [before.archive]);
+    expect(next.result.criteria[2]).toMatchObject({ criterion_id: "V3", result_origin: "REUSED", score: 3,
+      reused_from_snapshot_ref: before.result.snapshot_ref, reused_from_criterion_result_ref: { record_type: "CriterionResult" } });
+    expect(next.result.criteria[4]).toMatchObject({ criterion_id: "V5", result_origin: "RECALCULATED", score: 4 });
+    expect(before.result.criteria[4]).toMatchObject({ result_origin: "RECALCULATED", score: 2 });
+    const restarted = replaySnapshotV2(JSON.parse(JSON.stringify(next.archive)), config.packageIdentity, runtimeBuild,
+      [JSON.parse(JSON.stringify(before.archive))]);
+    expect(restarted).toEqual(next);
+    expect(replaySnapshotV2(next.archive, config.packageIdentity, runtimeBuild)).toMatchObject({ ok: false, code: "NOT_REPRODUCIBLE" });
+    expect(archive(current, [before.archive, next.archive])).toEqual(next);
+    expect(archiveSnapshotV2({ ...current, request_id: "different-invocation" }, config, runtimeBuild, [next.archive]))
+      .toMatchObject({ ok: false, code: "SNAPSHOT_IDENTITY_CONFLICT" });
+    for (const reuse_candidate_refs of [[], [before.result.snapshot_ref]]) {
+      expect(archiveSnapshotV2({ ...changed, proposed_snapshot_identity: ref("AxisSnapshot", "bad-input"),
+        reuse_candidate_refs }, config, runtimeBuild, [before.archive]))
+        .toMatchObject({ ok: false, code: "SNAPSHOT_IDENTITY_CONFLICT" });
+    }
+  });
+  it("C3 refuses archived artifacts with missing bytes, result tampering or mismatched builds", () => {
+    const saved = archive(bind([]).request);
+    const altered = JSON.parse(saved.archive.payload);
+    altered.result = altered.result.replace('"known_count":0', '"known_count":5');
+    const payload = JSON.stringify(altered);
+    expect(replaySnapshotV2({ payload, sha256: sha256(payload) }, config.packageIdentity, runtimeBuild))
+      .toMatchObject({ ok: false, code: "NOT_REPRODUCIBLE" });
+    altered.artifact.sources.pop();
+    const missing = JSON.stringify(altered);
+    expect(replaySnapshotV2({ payload: missing, sha256: sha256(missing) }, config.packageIdentity, runtimeBuild))
+      .toMatchObject({ ok: false, code: "NOT_REPRODUCIBLE" });
+    expect(replaySnapshotV2(saved.archive, config.packageIdentity, { ...runtimeBuild, build_sha256: "0".repeat(64) }))
+      .toMatchObject({ ok: false, code: "NOT_REPRODUCIBLE" });
+  });
+  it.each(["new-conflict", "new-fact-version", "new-context", "new-assessment-time"] as const)(
+    "C3 refuses reuse on %s even when the previous result is available", trigger => {
+      const initial = confirmed("manual", pointer("V3", "manual_work_share_percent"), "percent", decimal("35"));
+      const additional = confirmed("manual-conflict", pointer("V3", "manual_work_share_percent"), "percent", decimal("70"), "manual");
+      const prior = bind([initial]).request;
+      const saved = archive(prior);
+      const next = trigger === "new-conflict" ? bind([initial, additional]).request : prior;
+      const oldInput = next.input_snapshot;
+      const changedContext = trigger === "new-context" && "baseline_ref" in oldInput.context
+        ? { ...oldInput.context, ref: { ...oldInput.context.ref, version: "2" },
+          baseline_ref: { ...oldInput.context.baseline_ref, version: "2" } } : oldInput.context;
+      const input_snapshot = { ...oldInput, ref: ref("InputSnapshot", "trigger-" + trigger), context: changedContext,
+        facts: trigger === "new-fact-version" ? [{ ...initial.entry, ref: { ...initial.entry.ref, version: "2" } }] : oldInput.facts };
+      const candidate = archive({ ...next, context_ref: changedContext.ref, input_snapshot, input_snapshot_ref: input_snapshot.ref,
+        input_snapshot_sha256: assessmentSnapshotHash(input_snapshot), proposed_snapshot_identity: ref("AxisSnapshot", "trigger-" + trigger),
+        assessment_time: trigger === "new-assessment-time" ? "2026-11-23T11:59:59+03:00" : next.assessment_time,
+        reuse_candidate_refs: [saved.result.snapshot_ref] }, [saved.archive]);
+      expect(candidate.result.criteria[2]).toMatchObject({ result_origin: "RECALCULATED",
+        score: trigger === "new-fact-version" ? 3 : null });
+    });
+  it.each(["REVOKED", "INVALIDATED"] as const)("C3 %s plans a separate evaluation and preserves the archived history", state => {
+    const share = confirmed("manual", pointer("V3", "manual_work_share_percent"), "percent", decimal("35"));
+    const start = bind([share]).request;
+    const saved = archive(start);
+    const replacement = { ...first.binding, ref: { ...first.binding.ref, version: "2" }, binding_status: state,
+      revoked_at: state === "REVOKED" ? after : null };
+    const records = start.input_snapshot.authority_records.map(record => {
+      const item = record as { ref: typeof first.binding.ref; approvals?: typeof first.approval[]; qualifiers?: typeof first.approval[] };
+      if (item.ref.record_type === first.binding.ref.record_type && item.ref.id === first.binding.ref.id) return replacement;
+      const relocate = (approval: typeof first.approval) => approval.role_binding_ref.id === first.binding.ref.id
+        ? { ...approval, role_binding_ref: replacement.ref } : approval;
+      if (item.approvals) return { ...item, ref: { ...item.ref, version: "2" }, approvals: item.approvals.map(relocate) };
+      if (item.qualifiers) return { ...item, ref: { ...item.ref, version: "2" }, qualifiers: item.qualifiers.map(relocate) };
+      return record;
+    });
+    const update = { ...share.entry, ref: { ...share.entry.ref, version: "2" },
+      confirmation_ref: { ...share.entry.confirmation_ref, version: "2" }, qualification_ref: { ...share.entry.qualification_ref, version: "2" } };
+    const input_snapshot = { ...start.input_snapshot, ref: ref("InputSnapshot", "follow-up"), authority_records: records, facts: [update] };
+    const next = { ...start, input_snapshot, input_snapshot_ref: input_snapshot.ref, input_snapshot_sha256: assessmentSnapshotHash(input_snapshot),
+      proposed_snapshot_identity: ref("AxisSnapshot", "follow-up"), reuse_candidate_refs: [saved.result.snapshot_ref] };
+    const plan = planAuthorityInvalidationV2(saved.archive, next, config, runtimeBuild);
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan).toMatchObject({ ok: true, changes: [{ state, affected_criteria: ["V3"],
+      history: state === "REVOKED" ? "AUDIT_VALID_IF_AUTHORITY_VALID_AT_CONFIRMATION" : "IMMUTABLE",
+      action: state === "REVOKED" ? "FORBIDDEN" : "REVALIDATE_TRANSITIVE_CLOSURE" }] });
+    const updated = archive(next, [saved.archive]);
+    expect(updated.result.criteria[2]).toMatchObject({ result_origin: "RECALCULATED", score: state === "REVOKED" ? 3 : null });
+    expect(replaySnapshotV2(saved.archive, config.packageIdentity, runtimeBuild)).toEqual(saved);
+  });
+  it.each([
+    ["V2I-V01", "V1", "annual_instances", "instances_per_year",
+      ["1", "11", "12", "51", "52", "249", "250", "999", "1000"], [1, 1, 2, 2, 3, 3, 4, 4, 5]],
+    ["V2I-V02", "V2", "annual_instances", "instances_per_year",
+      ["99.9", "100", "499.9", "500", "1999.9", "2000", "9999.9", "10000"], [1, 2, 2, 3, 3, 4, 4, 5]],
+    ["V2I-V05", "V3", "manual_work_share_percent", "percent",
+      ["0", "10", "10.1", "30", "30.1", "60", "60.1", "85", "85.1", "100"], [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]],
+    ["V2I-V08", "V4", "standard_scenario_share_percent", "percent",
+      ["19.9", "20", "39.9", "40", "69.9", "70", "89.9", "90", "100"], [1, 2, 2, 3, 3, 4, 4, 5, 5]],
+    ["V2I-V10", "V5", "problem_case_share_percent", "percent",
+      ["0", "1", "1.1", "5", "5.1", "15", "15.1", "30", "30.1", "100"], [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]],
+  ] as const)("D-04 %s maps the remaining frozen numeric boundaries through the engine", (_, criterion, name, unit, values, expected) => {
+    const observed = values.map(token => {
+      const facts = [confirmed("boundary", pointer(criterion, name), unit, decimal(token))];
+      if (criterion === "V2") facts.push(confirmed("hours", pointer("V2", "hours_per_instance"), "person_hours_per_instance", decimal("1")));
+      const result = evaluateScoringRulesV2(bind(facts).request, config, "INTERVIEW_SCORE");
+      if (!result.ok || result.mode !== "VALUE") throw new Error("Expected a VALUE result");
+      return result.criteria.find(item => item.criterion_id === criterion)?.score;
+    });
+    expect(observed).toEqual(expected);
+  });
+
+  it("V2I-V11 and V2I-V12 map the registered proxy, then the confirmed enum, with no missing-rate substitution", () => {
+    const v5 = (name: string, value: ReturnType<typeof decimal> | string) =>
+      confirmed(name, pointer("V5", name), typeof value === "string" ? "not_applicable" : "percent", value);
+    const cases = [[v5("return_rate", decimal("2")), v5("delay_rate", decimal("18"))], [v5("problematicity_level", "frequent")], []];
+    const observed = cases.map(entries => {
+      const result = evaluateV2(bind(entries).request, config);
+      if (!result.ok || result.mode !== "VALUE") throw new Error("Expected VALUE");
+      return result.criteria[4];
+    });
+    expect(observed.map(row => row.score)).toEqual([4, 4, null]);
+    expect(observed[0].trace.inputs.producer).toMatchObject({
+      value: { numerator: "18", denominator: "1" }, provenance: { rule_id: "DERIVE_PROBLEM_PROXY_v2.0" },
+    });
+  });
+
+  it("C2: maps exact VALUE thresholds without rounding and aggregates known scores", () => {
+    const share = confirmed("share", pointer("V3", "manual_work_share_percent"), "percent", decimal("10.000000000000000000000000001"));
+    const total = confirmed("total", pointer("V5", "problem_case_share_percent"), "percent", decimal("30"));
+    const result = evaluateScoringRulesV2(bind([share, total]).request, config, "INTERVIEW_SCORE");
+    if (!result.ok || result.mode !== "VALUE") throw new Error("Expected a VALUE result");
+    expect(result.criteria.map(criterion => criterion.score)).toEqual([null, null, 2, null, 4]);
+    expect(result.aggregate).toEqual({ known_count: 2, unknown_count: 3, known_sum: 6, coverage: 0.4,
+      range_min: 9, range_max: 21, full_score: null });
+  });
+  it("V2I-V03 requires compatible units and scores 2.5 instances times 4 active hours", () => {
+    const v1 = confirmed("frequency", pointer("V1", "annual_instances"), "instances_per_year", decimal("2.5"));
+    const annual = confirmed("annual", pointer("V2", "annual_instances"), "instances_per_year", decimal("2.5"));
+    const good = confirmed("hours", pointer("V2", "hours_per_instance"), "person_hours_per_instance", decimal("4"));
+    const bad = confirmed("wrong-unit", good.entry.descriptor_ref, "hours_per_year", decimal("4"));
+    for (const hours of [bad, good]) {
+      const result = evaluateV2(bind([v1, annual, hours]).request, config);
+      if (!result.ok || result.mode !== "VALUE") throw new Error("Expected VALUE");
+      expect(result.criteria[0].score).toBeNull();
+      expect(result.criteria[1].score).toBe(hours === good ? 1 : null);
+      if (hours === good) expect(result.criteria[1].trace.inputs.producer?.value).toMatchObject({ numerator: "10", denominator: "1" });
+    }
+  });
+
+  it("V2I-V13 and V2I-V14 screen V1/V2 without constructing a VALUE aggregate", () => {
+    const v1 = confirmed("frequency", pointer("V1", "annual_instances"), "instances_per_year", decimal("1000"), "v1", true);
+    const annual = confirmed("annual", pointer("V2", "annual_instances"), "instances_per_year", decimal("250"), "annual", true);
+    const hours = confirmed("hours", pointer("V2", "hours_per_instance"), "person_hours_per_instance", decimal("2.5"), "hours", true);
+    const high = confirmed("annual-high", annual.entry.descriptor_ref, "instances_per_year", decimal("4000"), "annual-high", true);
+    const partial = evaluateScoringRulesV2(bind([high, hours], "SCREENING").request, config, "INTERVIEW_SCORE");
+    expect(partial).toMatchObject({ ok: true, mode: "SCREENING", triage: "Insufficient Data",
+      criteria: [{ criterion_id: "V1", score: null }, { criterion_id: "V2", score: 5 }] });
+    const complete = evaluateScoringRulesV2(bind([v1, annual, hours], "SCREENING").request, config, "INTERVIEW_SCORE");
+    expect(complete).toMatchObject({ ok: true, mode: "SCREENING", triage: "Priority B",
+      criteria: [{ criterion_id: "V1", score: 5 }, { criterion_id: "V2", score: 3 }] });
+    expect(complete).not.toHaveProperty("aggregate");
+    const captured = bind([v1, annual, hours], "SCREENING").request;
+    expect(evaluateV2(captured, config)).toMatchObject({ ok: false, code: "INPUT_ENVELOPE_INVALID" });
+    expect(evaluateV2({ ...captured, proposed_snapshot_identity: ref("ScreeningResult", "screen") }, config))
+      .toMatchObject({ ok: true, mode: "SCREENING", triage: "Priority B", snapshot_ref: ref("ScreeningResult", "screen") });
+  });
+  it("C2: derives VERIFIED, PRE and no-basis stages from actual VALUE evidence", () => {
+    const measure = (criterion: string, name: string, unit: string, token: string) =>
+      confirmed(criterion + "-" + name, pointer(criterion, name), unit, decimal(token), name, true);
+    const entries = [
+      measure("V1", "annual_instances", "instances_per_year", "250"),
+      measure("V2", "annual_instances", "instances_per_year", "250"),
+      measure("V2", "hours_per_instance", "person_hours_per_instance", "2.5"),
+      measure("V3", "manual_work_share_percent", "percent", "10"),
+      measure("V4", "standard_scenario_share_percent", "percent", "95"),
+      measure("V5", "problem_case_share_percent", "percent", "3"),
+    ];
+    const active = confirmed("active", pointer("V2", "active_person_hours_confirmed"), "not_applicable", true);
+    const unused = confirmed("unused", pointer("V5", "problematicity_level"), "not_applicable", "systemic");
+    const pre = evaluateV2(bind([...entries, unused]).request, config);
+    expect(pre).toMatchObject({ ok: true, evidence_stage: "PRE_SCORE", aggregate: { known_count: 5 } });
+    const verified = evaluateV2(bind([...entries, active]).request, config);
+    expect(verified).toMatchObject({ ok: true, evidence_stage: "VERIFIED_SCORE",
+      criteria: expect.arrayContaining([expect.objectContaining({ criterion_id: "V2",
+        used_fact_refs: expect.arrayContaining([active.entry.ref]) })]) });
+    expect(evaluateV2(bind([]).request, config)).toMatchObject({ ok: true, evidence_stage: null });
+  });
+  it.each([
+    ["UNKNOWN", null], ["COMPATIBLE", "qualified"], ["REVALIDATION_REQUIRED", "changed"], ["INCOMPATIBLE", "different-unit"],
+  ] as const)("C2: evaluates an explicit cross-axis pair as %s", (status, relation) => {
+    const v = bind([]).request;
+    const f = feasibilityFixture();
+    const feasibilityRef = ref("AxisSnapshot", "feasibility");
+    const qualifications = relation === "qualified" || relation === "changed" ? [f.sign("AxisPairQualification", "pair", {
+      value_snapshot_ref: v.proposed_snapshot_identity, feasibility_snapshot_ref: feasibilityRef,
+      value_context_ref: context.ref, value_baseline_ref: context.baseline_ref, process_context_ref: f.context.process_context_ref,
+      hypothesis_ref: f.context.hypothesis_ref, scope_ref: f.context.scope_ref, proved_context_mismatch: "FALSE",
+      previous_compatibility_lost_after_relevant_change: relation === "changed" ? "TRUE" : "FALSE",
+      compatible_process_baseline_context: "TRUE", hypothesis_assumptions_apply: "TRUE",
+    }, "business_requirement_scope_criticality")] : [];
+    const request = f.request();
+    const unit = relation === "different-unit" ? "different" : context.primary_analysis_unit_id;
+    const input_snapshot = { ...request.input_snapshot, primary_analysis_unit_id: unit,
+      context: { ...request.input_snapshot.context, primary_analysis_unit_id: unit }, pair_qualifications: qualifications };
+    const pair = evaluateAxisPairV2(v, { ...request, proposed_snapshot_identity: feasibilityRef, input_snapshot,
+      input_snapshot_sha256: assessmentSnapshotHash(input_snapshot) }, config);
+    expect(pair).toMatchObject({ ok: true, status, value_snapshot_ref: v.proposed_snapshot_identity, feasibility_snapshot_ref: feasibilityRef });
+  });
   it("preserves V1 zero as null, V2 zero with a PRE warning, and the separate VERIFIED gate", () => {
     const frequency = confirmed("v1", pointer("V1", "annual_instances"), "instances_per_year", decimal("0"), "v1", true);
     const annual = confirmed("annual", pointer("V2", "annual_instances"), "instances_per_year", decimal("0"), "annual", true);

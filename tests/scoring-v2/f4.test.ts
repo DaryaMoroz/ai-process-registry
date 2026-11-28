@@ -1,5 +1,6 @@
 
 import { describe, expect, it } from "vitest";
+import { evaluateV2 } from "../../src/server/scoring-v2/rule-engine";
 import { assessmentSnapshotHash, bindAssessmentV2 } from "../../src/server/scoring-v2/binder";
 import { coreDomains, f4Descriptors } from "../../src/server/scoring-v2/f4-inputs";
 import { captureInputData } from "../../src/server/scoring-v2/input-data";
@@ -142,6 +143,14 @@ function make(options: Options = {}) {
 const run = (options?: Options) => make(options).evaluateF4Inputs(stage);
 const output = (result: ReturnType<typeof run>, name: string) => result.producers.find(producer => producer.rule_id === id(name))?.value;
 const gate = (result: ReturnType<typeof run>) => result.consumer_bindings.any_required_review_effect_preservation_unknown_or_conflict;
+
+it("C2 F4 retains the independent prohibition when an unrelated domain keeps F4 null", () => {
+  const input = make({ domainProblem: "incomplete", constraints: [{ level: 1, review: true }] });
+  const result = evaluateV2(input.request, config);
+  if (!result.ok || result.mode !== "FEASIBILITY") throw new Error("Expected a FEASIBILITY result");
+  expect(result.criteria[3].score).toBeNull();
+  expect(result.blockers).toMatchObject([{ type: "MANDATORY_CONSTRAINT_PROHIBITS_CHANGE", status: "CONFIRMED" }]);
+});
 
 describe("C1-F4 via bindAssessmentV2", () => {
   it.each(["F1", "F4"] as const)("shares the owner conflict across criteria when %s is evaluated first", first => {

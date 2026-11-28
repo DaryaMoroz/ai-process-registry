@@ -180,7 +180,7 @@ export function evaluateF3Kernel(config: ValidatedRuntimeConfig, context: F1Cont
         conclusive ||= failureProven;
         if (!failureProven) reasons.add("UNQUALIFIED_TECHNICAL_FAILURE_OR_REMEDIATION");
       }
-      return { ref: test.ref, state: t.state, confirmedState, failureProven, cause };
+      return { ref: test.ref, capability_ref: t.capability_ref, state: t.state, confirmedState, failureProven, cause };
     });
     const states = testTrace.map(test => test.confirmedState);
     const passed = states.some(state => state === "TARGET_PASSED" || state === "COMPARABLE_PASSED");
@@ -236,6 +236,12 @@ export function evaluateF3Kernel(config: ValidatedRuntimeConfig, context: F1Cont
       [maturityScore, validationScore, requirementScore]);
     if (componentMinimum.result === null) reasons.add("MANDATORY_COMPONENT_UNKNOWN");
     return { ref: item.ref, capability_bindings: bindings, comparability: comparable, comparable_dimensions: comparableDimensions,
+      stage_refs: [item.ref, ...bindings.map(binding => binding.capability_ref), ...tests.flatMap(test => [test.ref,
+        ...[test.value.valid_test_analysis, test.value.remediation].flatMap(nested => nested ? [nested.ref] : [])]),
+        ...[item.value.maturity, noMaterial].flatMap(record => record ? [record.ref] : []),
+        ...uncertaintyTrace.filter(row => row.eligible).map(row => row.ref),
+        ...(maturity === "PROVEN_IN_COMPARABLE_CONTEXT" || states.includes("COMPARABLE_PASSED")
+          ? comparableDimensions.filter(row => row.accepted || row.excluded).map(row => row.ref) : [])],
       maturity, maturity_score: maturityScore, target_condition_validation_level: validation, target_validation_score: validationScore,
       validation_requirement_level: requirement, validation_requirement_score: requirementScore,
       validation_conditions: validationConditions, tests: testTrace, uncertainty: uncertaintyTrace, uncertainty_minimum: minimum.trace,
@@ -289,6 +295,15 @@ export function evaluateF3Kernel(config: ValidatedRuntimeConfig, context: F1Cont
       affecting_conflict: conflict, included_component_scores: resultComponents.map(item => item.score), components: resultComponents },
     dependency_closure: [...closure.values()].sort((left, right) => codePointOrder(refKey(left), refKey(right))),
     trace: { inputs: inputs.traces, assertions, selected_components: selected.map(({ item }) => item.ref),
+      used_stage_refs: [...resultComponents.flatMap(item => item.stage_refs),
+        ...[capabilities, components, criteria, uncertainties].flatMap(item => item ? [item.ref] : [])],
+      blocker_subjects: allCaps.map(item => {
+        const qualified = eligible(item, business) && sameRef(item.value.scope_ref, context.scope_ref)
+          && sameRef(item.value.hypothesis_ref, context.hypothesis_ref);
+        const tests = resultComponents.flatMap(component => component.tests.filter(test => sameRef(test.capability_ref, item.ref))
+          .map(test => ({ ...test, contradicted: component.contradicted })));
+        return { ref: item.ref, criticality: qualified ? item.value.criticality : "UNKNOWN", qualified, tests };
+      }),
       excluded_components: allComps.filter(item => !selected.some(selected => sameRef(selected.item.ref, item.ref))).map(item => item.ref),
       overall: overall.trace },
     reasons: [...reasons].sort(codePointOrder),

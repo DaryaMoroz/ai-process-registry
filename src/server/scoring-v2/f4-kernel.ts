@@ -265,6 +265,13 @@ export function evaluateF4Kernel(config: ValidatedRuntimeConfig, context: F1Cont
     const prohibition = effect === prohibited;
     return { ref: item.ref, effect, score: score(effect), excluded_foreign_owner: foreign, domain_id: v.domain_id, domain_bound: !!domainBound, path_branch: decision.branch,
       path_conditions: conditions, paths: pathResults, cause, no_preserving_path_proven: prohibition,
+      stage_refs: effect === null || foreign ? [] : [item.ref,
+        ...(prohibition && negative ? [negative.ref] : selected?.eligible ? [selected.ref] : common ? preserving.map(path => path.ref) : [])],
+      blocker_subject_qualified: !!applies && domainBound,
+      blocker_review_ref: negative?.ref ?? null,
+      blocker_review_complete: noPath && !conflict && !unknown,
+      blocker_no_viable_alternative: noPath && preserving.length === 0 && !conflict && !unknown,
+      blocker_viable_alternative: !!applies && !conflict && preserving.some(path => path.eligible),
       essential_hypothesis_affected: negativeEvidence?.eligible ? negative?.value.essential_hypothesis_affected ?? "UNKNOWN" : "UNKNOWN",
       local_evidence_conflict: conflict || outcomeConflict || !!domainResult?.disposition_conflict };
   });
@@ -340,6 +347,8 @@ export function evaluateF4Kernel(config: ValidatedRuntimeConfig, context: F1Cont
     },
     dependency_closure: [...closure.values()].sort((a, b) => codePointOrder(refKey(a), refKey(b))),
     trace: { inputs: inputs.traces, assertions, domains: domainResults, constraints: constraintResults,
+      used_stage_refs: [...domainResults.filter(row => row.scope_qualified).map(row => row.ref),
+        ...constraintResults.flatMap(row => row.stage_refs)],
       domain_complete: domainComplete, constraints_complete: constraintsComplete, minimum: minimum.trace },
     reasons: [...reasons].sort(codePointOrder),
   };

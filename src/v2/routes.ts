@@ -3,7 +3,7 @@ export type Route = { section: Section; processId?: string; hypothesisId?: strin
 export type Query = Record<string, string | string[] | undefined>;
 const id = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
 const identifiers = ["version", "scope", "baseline", "registryVersion", "selected", "process", "hypothesis", "view"];
-const single = [...identifiers, "page", "sort", "tab", "mode", "returnTo"];
+const single = [...identifiers, "page", "sort", "tab", "mode", "returnTo", "search", "priority", "attention"];
 export function parseRoute(path: string[], input: Query, nested = false): Route | null {
   if (!path.every(part => id.test(part))) return null;
   const [root, processId, child, hypothesisId] = path;
@@ -22,6 +22,11 @@ export function parseRoute(path: string[], input: Query, nested = false): Route 
     for (const value of values) {
       if (!value.trim() || value.length > 512 || /[\u0000-\u001f\u007f]/.test(value)) return null;
       if (identifiers.includes(key) && !id.test(value)) return null;
+      if (section === "workspace") {
+        if (key === "priority" && !["A", "B", "INSUFFICIENT_DATA"].includes(value)) return null;
+        if (key === "attention" && !["missing", "conflicts", "blockers", "risks"].includes(value)) return null;
+        if (key === "sort" && !["name", "name-desc"].includes(value)) return null;
+      }
       if (key === "page" && !/^\d{1,9}$/.test(value)) return null;
       if (key === "mode" && !["contexts", "experts", "questions"].includes(value.toLowerCase())) return null;
       if (key === "tab" && section === "opportunity" && !["opportunity", "data", "history"].includes(value)) return null;
@@ -44,6 +49,9 @@ function validReturn(value: string, context: Query): boolean {
   if (route.section === "assessment") {
     return route.processId === context.process && route.hypothesisId === context.hypothesis &&
       route.query.get("version") === (context.version ?? null) && route.query.get("scope") === (context.scope ?? null);
+  }
+  if (route.section === "workspace") {
+    return !route.query.has("selected") || route.query.get("selected") === context.process;
   }
   return !route.processId || route.processId === context.process;
 }

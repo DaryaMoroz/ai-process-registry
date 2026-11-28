@@ -1,4 +1,5 @@
 import { allowsV2, contractVersion, validSnapshot, type AxisContext, type AxisSnapshot, type Capability, type CriterionId, type SafeError } from "./contracts";
+import { fixtureProcesses } from "./workspace/fixtures";
 import type { Route } from "./routes";
 
 export const localCapability = (flag: string | undefined): Capability =>
@@ -44,11 +45,13 @@ const snapshotFixture: SnapshotSource = context => context.kind === "VALUE"
 export async function readFixture(capability: Capability, route: Route, source = snapshotFixture): Promise<PageResult> {
   if (!allowsV2(capability)) return problem("CAPABILITY_DISABLED", "Раздел недоступен.");
   const { query } = route;
-  if ([route.processId, query.get("process")].some(id => id && id !== processId) ||
+  if ([route.processId, query.get("process")].some(id => id && !fixtureProcesses.some(row => row.processId === id)) ||
     [route.hypothesisId, query.get("hypothesis")].some(id => id && id !== hypothesisId) ||
     (query.has("registryVersion") && query.get("registryVersion") !== registryVersion)) return missing();
 
-  const context = route.section === "assessment" ? feasibilityContext : route.section === "opportunity" ? valueContext : null;
+  if ((route.section === "assessment" || route.section === "hypotheses") && route.processId !== processId) return missing();
+  const context = route.section === "assessment" ? feasibilityContext :
+    route.section === "opportunity" && route.processId === processId ? valueContext : null;
   if ((query.has("baseline") && query.get("baseline") !== valueContext.baselineRef.id) ||
     (query.has("version") && query.get("version") !== feasibilityContext.hypothesisVersionRef.id) ||
     (query.has("scope") && query.get("scope") !== feasibilityContext.scopeRef.id)) return missing();

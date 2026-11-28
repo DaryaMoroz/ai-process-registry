@@ -1,5 +1,5 @@
 
-import { qualified, completenessSchema, truthSchema, type Checked } from "./f1-inputs";
+import { qualified, completenessSchema, reviewSchema, truthSchema, type Checked } from "./f1-inputs";
 import { id, list, nullable, oneOf, shape, timestamp, typedRef, yesNo } from "./input-data";
 
 export const f5Descriptors = {
@@ -28,6 +28,17 @@ const detail = nullable(id);
 const period = shape({ from: timestamp, until: timestamp });
 const effectDefined = (value: unknown): value is boolean | "UNKNOWN" => yesNo(value) || value === "UNKNOWN";
 const scopeContext = shape({ hypothesis_ref: hypothesis, scope_ref: scope, population: id, case_unit: id });
+const terminalType = oneOf("NO_ADMISSIBLE_INDICATOR", "NO_OBTAINABLE_BASELINE", "NO_RELIABLE_MEASUREMENT_METHOD_OR_SOURCE",
+  "NO_COMPARABLE_MEASUREMENT_DESIGN", "NO_MEANINGFUL_ATTRIBUTION_DESIGN");
+export const f5TerminalAssertion = qualified("F5TerminalAssertion", shape({
+  effect_ref: effectRef, review_ref: ref("AlternativeReview"), design_ref: designRef, context: scopeContext,
+  terminal_type: terminalType, positive_basis: id, own_cause_ref: ref("AtomicRootCause"),
+}));
+export type F5TerminalAssertion = Checked<typeof f5TerminalAssertion>;
+export function f5TerminalDomain(type: F5TerminalAssertion["value"]["terminal_type"]) {
+  return type === "NO_OBTAINABLE_BASELINE" || type === "NO_RELIABLE_MEASUREMENT_METHOD_OR_SOURCE" ? f5Domains.source : f5Domains.design;
+}
+export const f5AlternativeRecordSchemas = { AlternativeReview: reviewSchema, F5TerminalAssertion: f5TerminalAssertion };
 const effect = qualified("ExpectedEffect", shape({
   effect_id: id, defined_outcome_change: id, role, scope_link: scope, hypothesis_ref: hypothesis,
   expected_effect_defined: effectDefined,

@@ -24,17 +24,17 @@
 
 При расхождении в текущем runtime применяются: `SCORING_ENGINE_SPEC.md` для scoring, `REGISTRY_MAPPING_MLH.md` для Excel/mapping и `MVP_PASSPORT_AND_BACKLOG.md` для scope и этапов. YAML не вводит правила, которых нет в спецификации scoring.
 
-### 1.1. CURRENT / IMPLEMENTED и FUTURE / FROZEN BUT NOT IMPLEMENTED
+### 1.1. Активный runtime и локальный V2 Preview
 
 Текущее исполняемое состояние:
 
 `Methodology v1.1 → scoring_config_v1.1.yaml → Slice 01 + Slice 02 → existing backend/frontend`
 
-Будущий замороженный baseline:
+Замороженный baseline методики v2:
 
-`SCORING_ENGINE_SPEC_V2_DRAFT.md → SCORING_CONFIG_V2_DESIGN.md → scoring_config_v2.0.yaml → [future runtime implementation]`
+`SCORING_ENGINE_SPEC_V2_DRAFT.md → SCORING_CONFIG_V2_DESIGN.md → scoring_config_v2.0.yaml`
 
-Freeze Methodology v2 не меняет действующий runtime v1.1 и не является реализацией или активацией v2.
+Локальный [V2 Preview](PREVIEW.md) объединяет движок V2 и Frontend V2 в отдельном режиме разработки. Официальная приёмка V2, Conformance D, D-04 и V2D-A06 остаются открытыми. Production runtime v1.1 остаётся активным. Эталонные материалы интерфейса находятся в [пакете UX/UI v0.3](frontend/design-reference/v0.3/README.md).
 
 ## 2. Цель MVP
 

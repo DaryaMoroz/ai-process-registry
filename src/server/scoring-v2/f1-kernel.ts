@@ -245,7 +245,7 @@ export function evaluateF1Kernel(config: ValidatedRuntimeConfig, context: F1Cont
   const levelMap = readinessDefinition.output_level_from_score;
   const level = score === null ? null : record(levelMap) && typeof levelMap[String(score)] === "string" ? levelMap[String(score)] : null;
   const readinessValue = score === null ? null : { score, level };
-  const criticalTraces: unknown[] = [];
+  const criticalTraces = [];
   let relevance: Truth = "UNKNOWN", complete: Truth = "UNKNOWN", unknownChanges: Truth = "UNKNOWN";
   let criticalPredicate: Truth = "UNKNOWN";
   const criticalOK = !!critical && checked(critical, "business_requirement_scope_criticality")
@@ -286,15 +286,17 @@ export function evaluateF1Kernel(config: ValidatedRuntimeConfig, context: F1Cont
         cause.dependency_closure.forEach(pointer => closure.set(refKey(pointer), pointer));
       }
       const owned: Truth = cause?.eligible ? cause.owner === "F1" ? "TRUE" : cause.owner === "UNKNOWN" ? "UNKNOWN" : "FALSE" : "UNKNOWN";
-      const terms: Truth[] = [gateRequired, validNeed ? group.value.criticality === "CRITICAL" ? "TRUE" : "UNKNOWN" : "UNKNOWN",
+      const terms = [gateRequired, validNeed ? group.value.criticality === "CRITICAL" ? "TRUE" : "UNKNOWN" : "UNKNOWN",
         validNeed ? need.value.objective_resource_unavailable : "UNKNOWN", owned,
-        fullReview ? "TRUE" : "UNKNOWN", validNeed && viabilityConsistent ? viable === "TRUE" ? "FALSE" : "TRUE" : "UNKNOWN"];
+        fullReview ? "TRUE" : "UNKNOWN", validNeed && viabilityConsistent ? viable === "TRUE" ? "FALSE" : "TRUE" : "UNKNOWN"] as const;
       const predicate: Truth = terms.includes("FALSE") ? "FALSE" : terms.every(term => term === "TRUE") ? "TRUE" : "UNKNOWN";
       const resolvedNeed = validNeed && (need.value.objective_resource_unavailable === "FALSE"
         || fullReview && need.value.objective_resource_unavailable !== "UNKNOWN" && viabilityConsistent && owned !== "UNKNOWN");
       if (!resolvedNeed) { unresolved = true; analysisComplete = false; addReason("INCOMPLETE_CRITICAL_REVIEW"); }
       predicates.push(predicate);
       criticalTraces.push({ ref: need.ref, group_ref: group.ref, terms, predicate, resolved: resolvedNeed, review_ref: r?.ref ?? null,
+        preserving_substitute_proven: validReview && r?.value.preserves_hypothesis_and_scope === "TRUE"
+          && viableOptions.some(option => option.viable === "TRUE"),
         cause_ref: need.value.cause_ref, cause_applicability: availability, cause });
     }
     criticalPredicate = predicates.includes("TRUE") ? "TRUE" : predicates.every(value => value === "FALSE")
@@ -374,6 +376,8 @@ export function evaluateF1Kernel(config: ValidatedRuntimeConfig, context: F1Cont
     used_dependency_closure: [...usedClosure.values()].sort((a, b) => codePointOrder(refKey(a), refKey(b))),
     dependency_closure: [...closure.values()].sort((a, b) => codePointOrder(refKey(a), refKey(b))),
     trace: { input_traces: normalizeF1Value(inputs.traces), assertions, plans: planTrace, groups: groupTrace, critical: criticalTraces,
+      blocker_subjects: selectedGroups.map(group => ({ ref: group.ref, criticality: group.value.criticality,
+        applicable: gateRequired === "TRUE" && selectionOK && groupScopeOK })),
       coverage_minimum: coverageMinimum?.trace ?? null, access_minimum: accessResult.trace, readiness_minimum: readinessResult.trace,
       component_minimum: componentMinimum.trace,
       mandatory_input_names: ["coverage_score", "access_score", "readiness_score", "critical_analysis_relevance_or_required_review"],

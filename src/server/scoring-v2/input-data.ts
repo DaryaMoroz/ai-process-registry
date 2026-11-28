@@ -146,8 +146,8 @@ export function captureInputData(value: unknown) {
     }
     addBytes(2 + Math.max(0, keys.length - 1));
     const result = Object.create(null) as Record<string, Json>;
-    for (const key of keys) {
-      if (typeof key !== "string") throw new TypeError("JSON object keys must be strings.");
+    if (!keys.every(key => typeof key === "string")) throw new TypeError("JSON object keys must be strings.");
+    for (const key of keys.sort(codePointOrder)) {
       addBytes(1 + Buffer.byteLength(JSON.stringify(key), "utf8"));
       result[key] = read(property(current, key), depth + 1);
     }

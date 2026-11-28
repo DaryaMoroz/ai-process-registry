@@ -1,8 +1,9 @@
 
 import { describe, expect, it } from "vitest";
-import { bindAssessmentV2 } from "../../src/server/scoring-v2/binder";
+import { assessmentSnapshotHash, bindAssessmentV2 } from "../../src/server/scoring-v2/binder";
 import { f5Descriptors, f5Domains, proxyDimensions } from "../../src/server/scoring-v2/f5-inputs";
 import { captureInputData } from "../../src/server/scoring-v2/input-data";
+import { evaluateAxisPairV2, evaluateScoringRulesV2, evaluateV2 } from "../../src/server/scoring-v2/rule-engine";
 import { config, context, fixture } from "./f1-fixtures";
 
 const ref = <K extends string>(record_type: K, id: string, version = "1") => ({ record_type, id, version });
@@ -19,6 +20,8 @@ type Options = {
   sources?: string[]; method?: string; foreignSource?: boolean; missingUnavailabilityProof?: boolean;
   proxy?: string; exposure?: string; baseline?: string; baselineGap?: string; collectableGap?: string;
   attributionUnknown?: boolean; comparisonMismatch?: boolean; conflictingSource?: boolean; noIndicatorUnknownFit?: boolean;
+  alternatives?: "complete" | "missing-proof" | "foreign-cause" | "wrong-scope" | "incomplete-viable" | "viability-conflict";
+  reverseAlternatives?: boolean;
 };
 
 function make(options: Options = {}) {
@@ -144,7 +147,51 @@ function make(options: Options = {}) {
     f.facts.push(f.wrap(options.malformed === pointer ? { ...value, extra: true } : value, pointer));
   }
   f.facts.push(f.wrap(options.incomplete ? "UNKNOWN" : "COMPLETE", f5Descriptors.completeness));
-  const bound = bindAssessmentV2(f.request(), config);
+  const request = f.request();
+  let input_snapshot: typeof request.input_snapshot & { f5_alternative_evidence?: unknown } = request.input_snapshot;
+  if (options.alternatives) {
+    const effect = formal[0];
+    const reviewRef = ref("AlternativeReview", "measurement-review");
+    const terminalAssertions = designs.map((design, index) => {
+      const pointer = ref("AtomicRootCause", "terminal-cause-" + index);
+      const domain = index === 0 ? f5Domains.source : f5Domains.design;
+      const assertion = f.sign("F5TerminalAssertion", "terminal-" + index, {
+        effect_ref: effect.ref, review_ref: reviewRef, design_ref: design.ref, context: index === 1 && options.alternatives === "wrong-scope"
+          ? { ...scope, scope_ref: ref("AssessmentScope", scope.scope_ref.id, "2") } : scope,
+        terminal_type: index === 0 ? "NO_OBTAINABLE_BASELINE" : "NO_MEANINGFUL_ATTRIBUTION_DESIGN",
+        positive_basis: "Independent documented infeasibility under the bounded assessment scope", own_cause_ref: pointer,
+      }, domain);
+      const foreign = index === 1 && options.alternatives === "foreign-cause";
+      const owner = foreign ? "F4" : "F5";
+      const details = { statement: "Confirmed terminal cause", atomicity_status: "ATOMIC", primary_scoring_owner: owner,
+        candidate_scoring_owners: [owner], confirmed_atomic_piece_refs: [], unresolved_residual_refs: [],
+        affected_propositions: [{ criterion_id: "F5", proposition_ref: assertion.proof.proposition_ref,
+          relation: foreign ? "LINKED_CONSEQUENCE" : "PRIMARY_SCORING_EFFECT", input_descriptor_ref: f5Descriptors.designs }] };
+      const cause = f.sign("AtomicRootCause", pointer.id, details, foreign ? "legal_regulatory_mandatory" : domain,
+        "APPLIES", "FACT", captureInputData(details).sha256);
+      f.records.push({ ref: pointer, context_ref: context.ref, details, proposition_ref: cause.proof.proposition_ref,
+        confirmation_ref: cause.proof.confirmation_ref, qualification_ref: cause.proof.qualification_ref, evidence_refs: [evidence] });
+      return index === 1 && ["missing-proof", "incomplete-viable"].includes(options.alternatives!)
+        ? { ...assertion, proof: null } : assertion;
+    });
+    // Fixture signatures use the serial shared by ConfirmationRecord and ExactAttestation.
+    const nextSerial = f.records.filter(item => (item.ref as { record_type: string }).record_type === "ExactAttestation").length;
+    const review = f.sign("AlternativeReview", reviewRef.id, {
+      subject_ref: effect.ref, scope: scope.scope_ref, search_boundaries: "All preserving measurement approaches",
+      reviewed_classes: ["Existing source", "Comparison study"], inclusion_exclusion_rationales: ["Preservation checked"],
+      evidence_dispositions: [{ evidence_ref: evidence, rationale: "Reviewed for both approaches" }],
+      completeness: options.alternatives === "incomplete-viable" ? "INCOMPLETE" : "COMPLETE",
+      completeness_confirmation_ref: ref("ConfirmationRecord", reviewRef.id + "-" + nextSerial), preserves_hypothesis_and_scope: "TRUE",
+      admissible_options: designs.map((design, index) => ({
+        option_ref: design.ref, viable: index === 1 && ["incomplete-viable", "viability-conflict"].includes(options.alternatives!) ? "TRUE" : "FALSE",
+        rationale: "Qualified option disposition", evidence_refs: [evidence],
+      })),
+    }, f5Domains.design);
+    input_snapshot = { ...input_snapshot, f5_alternative_evidence: {
+      reviews: [review], terminal_assertions: options.reverseAlternatives ? terminalAssertions.reverse() : terminalAssertions,
+    } };
+  }
+  const bound = bindAssessmentV2({ ...request, input_snapshot, input_snapshot_sha256: assessmentSnapshotHash(input_snapshot) }, config);
   if (!bound.ok) throw new Error(bound.code);
   return bound.bound;
 }
@@ -152,7 +199,142 @@ const run = (options?: Options) => make(options).evaluateF5Inputs(stage);
 const output = (result: ReturnType<typeof run>, name: string) => result.producers.find(item => item.rule_id === rule(name))?.value;
 const minimum = (result: ReturnType<typeof run>) => output(result, "DECISION_MATERIAL_EFFECTS");
 
+describe("C2 blocker acceptance through the rule engine", () => {
+  it("C2 V2I-B05 and V2I-B07 validate the result while preserving the evidence and scores", () => {
+    const request = make({ attributionUnknown: true, alternatives: "complete" }).request;
+    const result = evaluateV2(request, config);
+    expect(result).toMatchObject({ ok: true, evidence_stage: "INTERVIEW_SCORE",
+      blockers: [{ type: "EFFECT_NOT_MEASURABLE", status: "CONFIRMED" }] });
+    if (!result.ok || result.mode !== "FEASIBILITY") throw new Error("Expected a validated FEASIBILITY result");
+    expect(result.criteria[4].score).toBeNull();
+    expect(result.blockers[0]).toMatchObject({
+      alternative_review_ref: ref("AlternativeReview", "measurement-review"),
+      trace_ref: { record_type: "ScoringTrace" },
+    });
+    expect(result.blockers[0].predicates.every(predicate => predicate.evidence_refs.length > 0)).toBe(true);
+    expect(result.blockers[0].predicates.every(predicate => predicate.reasons.length === 0)).toBe(true);
+    expect(JSON.stringify(evaluateV2(request, config))).toBe(JSON.stringify(result));
+    expect(evaluateV2(make({ alternatives: "complete" }).request, config)).toMatchObject({
+      ok: false, code: "BLOCKER_SCORE_INCONSISTENCY",
+      diagnostic: { evidence_stage: null, blockers: [{ status: "CONFIRMED" }] },
+    });
+  });
+  it("D-02 rejects a qualified pair with a diagnostic-only FEASIBILITY result", () => {
+    const f = make({ alternatives: "complete" }).request;
+    const valueContext = { ref: ref("AssessmentContext", "value-pair"), process_id: context.process_id,
+      primary_analysis_unit_id: context.primary_analysis_unit_id, period: context.period, population: context.population,
+      case_unit: context.case_unit, system_ids: [], organization_ids: [], baseline_ref: ref("ProcessValueBaseline", "baseline"),
+      fact_snapshot_ref: ref("FactSnapshot", "value-facts"), origin: "MANUAL" };
+    const vRef = ref("AxisSnapshot", "value-pair");
+    const base = fixture().request();
+    const vInput = { ...base.input_snapshot, ref: ref("InputSnapshot", "value-input"), mode: "VALUE",
+      context: valueContext, facts: [], authority_records: [] };
+    const v = { ...base, mode: "VALUE", context_ref: valueContext.ref, input_snapshot_ref: vInput.ref,
+      input_snapshot: vInput, input_snapshot_sha256: assessmentSnapshotHash(vInput), proposed_snapshot_identity: vRef };
+    const signer = fixture();
+    const qualification = signer.sign("AxisPairQualification", "pair-signed", {
+      value_snapshot_ref: vRef, feasibility_snapshot_ref: f.proposed_snapshot_identity,
+      value_context_ref: valueContext.ref, value_baseline_ref: valueContext.baseline_ref,
+      process_context_ref: context.process_context_ref, hypothesis_ref: context.hypothesis_ref, scope_ref: context.scope_ref,
+      proved_context_mismatch: "FALSE", previous_compatibility_lost_after_relevant_change: "FALSE",
+      compatible_process_baseline_context: "TRUE", hypothesis_assumptions_apply: "TRUE",
+    }, "business_requirement_scope_criticality");
+    const fInput = { ...f.input_snapshot, pair_qualifications: [qualification],
+      authority_records: [...f.input_snapshot.authority_records, ...signer.records.filter(record =>
+        (record.ref as { id: string }).id.startsWith("pair-signed-"))] };
+    const pair = evaluateAxisPairV2(v, { ...f, input_snapshot: fInput, input_snapshot_sha256: assessmentSnapshotHash(fInput) }, config);
+    expect(pair).toMatchObject({ ok: false, code: "AXIS_RESULT_UNAVAILABLE",
+      axis_errors: { VALUE: null, FEASIBILITY: "BLOCKER_SCORE_INCONSISTENCY" } });
+  });
+  it("C2 V2I-B04 does not create a confirmed blocker from the selected design's score 1", () => {
+    const result = evaluateV2(make({ sources: ["UNAVAILABLE"] }).request, config);
+    if (!result.ok || result.mode !== "FEASIBILITY") throw new Error("Expected a FEASIBILITY result");
+    expect(result.criteria[4].score).toBe(1);
+    expect(result.blockers).toMatchObject([{ type: "EFFECT_NOT_MEASURABLE", status: "UNKNOWN" }]);
+    expect(result.blockers[0].predicates.filter(predicate => predicate.truth === "UNKNOWN")
+      .every(predicate => predicate.reasons.length > 0)).toBe(true);
+  });
+
+  it("C2 F1 retains an independent blocker when access is unresolved", () => {
+    const result = evaluateV2(fixture({ critical: true, access: "UNKNOWN" }).request(), config);
+    if (!result.ok || result.mode !== "FEASIBILITY") throw new Error("Expected a FEASIBILITY result");
+    expect(result.criteria[0].score).toBeNull();
+    expect(result.blockers).toMatchObject([{ type: "CRITICAL_DATA_UNAVAILABLE", status: "CONFIRMED" }]);
+  });
+  it("C2 records an unresolved scoped risk without changing scores or creating a blocker", () => {
+    const request = make().request;
+    const input_snapshot = { ...request.input_snapshot, risk_candidates: [{
+      ref: ref("RiskCandidate", "risk"), context_ref: context.ref, scope: context.scope_ref,
+      grounds: "An interview mentions a possible access restriction", potential_constraint: "Restricted dataset",
+      affected_propositions_criteria: [{ criterion_id: "F5", proposition_ref: null }],
+      required_verification: "Confirm the source access terms", domain_role: "data_owner", confirmation_status: "UNCONFIRMED",
+    }] };
+    const result = evaluateV2({ ...request, input_snapshot, input_snapshot_sha256: assessmentSnapshotHash(input_snapshot) }, config);
+    const original = evaluateV2(request, config);
+    if (!result.ok || result.mode !== "FEASIBILITY" || !original.ok || original.mode !== "FEASIBILITY") throw new Error("Expected FEASIBILITY");
+    expect(result.risks).toMatchObject([{ type: "RISK_REQUIRES_VERIFICATION" }]);
+    expect(result.criteria.map(item => item.score)).toEqual(original.criteria.map(item => item.score));
+    expect(result.blockers.map(item => item.status)).toEqual(original.blockers.map(item => item.status));
+  });
+  it.each([
+    ["V2I-B05", { attributionUnknown: true, alternatives: "complete" }, null, "CONFIRMED", []],
+    ["V2I-B02", { selection: "none", alternatives: "incomplete-viable" }, null, "CONFIRMED_ABSENT", []],
+    ["V2I-B03", { alternatives: "missing-proof" }, 4, "UNKNOWN", []],
+    ["V2I-B07", { alternatives: "complete" }, 4, "CONFIRMED", ["BLOCKER_SCORE_INCONSISTENCY"]],
+  ] as const)("%s uses qualified blocker evidence independently of the score", (_, options, expectedScore, expectedStatus, expectedIssues) => {
+    const result = evaluateScoringRulesV2(make(options).request, config, stage);
+    if (!result.ok || result.mode !== "FEASIBILITY") throw new Error("Expected a FEASIBILITY result");
+    expect(result.criteria.map(item => item.criterion_id)).toEqual(["F1", "F2", "F3", "F4", "F5"]);
+    expect(result.criteria[4].score).toBe(expectedScore);
+    expect(result.blockers).toMatchObject([{ type: "EFFECT_NOT_MEASURABLE", subject_ref: ref("ExpectedEffect", "effect-0"),
+      status: expectedStatus }]);
+    expect(result.issues.map(item => item.code)).toEqual(expectedIssues);
+    expect(result.aggregate).toMatchObject(expectedScore === null ? { known_count: 0, range_min: 5, range_max: 25 }
+      : { known_count: 1, known_sum: 4, range_min: 8, range_max: 24 });
+  });
+
+  it("uses a confirmed REQUIRED F1 gate and the complete C1 component minimum", () => {
+    const result = evaluateScoringRulesV2(fixture().request(), config, stage);
+    if (!result.ok || result.mode !== "FEASIBILITY") throw new Error("Expected a FEASIBILITY result");
+    expect(result.criteria[0]).toMatchObject({ criterion_id: "F1", score: 5, trace: {
+      gate: { kind: "CONTINUE_REQUIRED" }, outcome_pointer: expect.stringContaining("/definition/rows/"),
+    } });
+  });
+});
+
 describe("C1-F5 through bindAssessmentV2", () => {
+  it("binds V2I-B05 evidence even with an unknown scoring component", () => {
+    const result = run({ alternatives: "complete", attributionUnknown: true });
+    expect(minimum(result)).toBeNull();
+    const subject = result.alternative_evidence?.subjects[0];
+    expect(subject).toMatchObject({ subject_eligible: true, review_complete: "TRUE", review_ref: ref("AlternativeReview", "measurement-review") });
+    expect(subject?.designs).toHaveLength(2);
+    for (const design of subject!.designs) {
+      expect(design.terminal_impossibility).toBe("TRUE");
+      expect(design.terminal_assertions[0]).toMatchObject({ eligible: true, cause: { owner: "F5" } });
+      expect(design.terminal_assertions[0].evidence.dependency_closure).toContainEqual(evidence);
+    }
+    const reordered = run({ alternatives: "complete", attributionUnknown: true, reverseAlternatives: true });
+    expect(reordered.input_snapshot_sha256).toBe(result.input_snapshot_sha256);
+    expect(reordered.alternative_evidence).toEqual(result.alternative_evidence);
+  });
+
+  it.each(["missing-proof", "foreign-cause", "wrong-scope", "viability-conflict"] as const)(
+    "keeps %s out of positive terminal evidence and preserves scoring", alternatives => {
+      const result = run({ alternatives });
+      expect(minimum(result)).toBe(minimum(run()));
+      const design = result.alternative_evidence?.subjects[0].designs.find(item => item.design_ref.id === "effect-0-alternative");
+      expect(design?.terminal_impossibility).toBe("UNKNOWN");
+      expect(design?.conflicting_viability).toBe(alternatives === "viability-conflict");
+    });
+
+  it("retains a qualified viable alternative when the review is incomplete", () => {
+    const result = run({ alternatives: "incomplete-viable", selection: "none" });
+    expect(minimum(result)).toBeNull();
+    const subject = result.alternative_evidence?.subjects[0];
+    expect(subject?.review_complete).toBe("UNKNOWN");
+    expect(subject?.designs).toContainEqual(expect.objectContaining({ viable: "TRUE", terminal_impossibility: "UNKNOWN" }));
+  });
   it.each([f5Descriptors.effects, f5Descriptors.designs, f5Descriptors.freeze])("binds and shape-checks %s", descriptor => {
     expect(make().evaluateFactInput(descriptor, stage).value).not.toBeNull();
     const malformed = make({ malformed: descriptor });

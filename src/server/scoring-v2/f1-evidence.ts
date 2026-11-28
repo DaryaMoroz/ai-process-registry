@@ -1,4 +1,4 @@
-import { f5RecordDomains } from "./f5-inputs";
+import { f5Domains, f5RecordDomains, f5TerminalAssertion, f5TerminalDomain } from "./f5-inputs";
 import { f4ReviewRule } from "./f4-inputs";
 import { f1RecordSchemas } from "./f1-inputs";
 import { EvaluationBudget } from "./arithmetic";
@@ -81,7 +81,7 @@ export function createF1EvidenceChecks(config: ValidatedRuntimeConfig, store: Re
     Object.values(value).forEach(gather);
   }
   candidates.forEach(gather);
-  const domains = new Set(["F1RequirementGroups", "F1SourcingPlans", "DataRequirementGroup", "SourcingPlan",
+  const domains = new Set(["F1RequirementGroups", "F1SourcingPlans", "DataRequirementGroup", "SourcingPlan", "AxisPairQualification",
     "F1CriticalAnalysis", "F1RelevanceQualification", "F2Requirements", "IntegrationRequirement", "F3Capabilities", "TechnicalCapability"]);
   type Candidate = { ref: TypedRef; propositionRef: TypedRef<"Proposition">; fingerprint: string; dependencies: readonly TypedRef[] };
   const qualified = new Map<string, Candidate>();
@@ -89,7 +89,9 @@ export function createF1EvidenceChecks(config: ValidatedRuntimeConfig, store: Re
     const key = refKey(candidate.ref);
     if (qualified.has(key) || !candidate.proof) continue;
     const domain = store.lookup(candidate.proof.proposition_ref)?.domain;
-    const result = checkBase(candidate, criterion === "F5" ? f5RecordDomains[candidate.ref.record_type]
+    const result = checkBase(candidate, criterion === "F5" ? (f5TerminalAssertion(candidate)
+      ? f5TerminalDomain(candidate.value.terminal_type) : candidate.ref.record_type === "AlternativeReview" ? f5Domains.design
+        : f5RecordDomains[candidate.ref.record_type])
       : criterion === "F4" && domain ? domain : domains.has(candidate.ref.record_type)
       ? "business_requirement_scope_criticality" : criterion === "F3" ? "technical_maturity_validation" : criterion === "F2" ? "integration_interface_system" : "data_existence_coverage_availability_quality",
     (candidate.ref.record_type === "ReadinessDimension" || candidate.ref.record_type === "F3ComparabilityDimension" || candidate.ref.record_type === "ConstraintDomainReview")

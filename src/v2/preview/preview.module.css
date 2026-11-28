@@ -1,0 +1,40 @@
+.overview, .fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.overview h2, .metric h2 { font-size: 17px; margin-bottom: var(--space-2); }
+.overview p, .metric p { margin-block: var(--space-2); }
+.score { color: var(--primary); font-size: clamp(26px, 4vw, 42px); font-weight: 700; font-variant-numeric: tabular-nums; }
+.score small { font-size: .48em; font-weight: 500; color: var(--text-secondary); }
+.tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.form, .authority, .previewBody { display: grid; align-items: start; gap: var(--space-3); }
+.form { margin-top: var(--space-3); max-width: 740px; justify-items: start; }
+.form > :is(.fields, label, fieldset) { width: 100%; }
+.form :is(textarea, input, select) { width: 100%; }
+.form textarea {
+  padding: var(--space-2);
+  resize: vertical;
+  font: inherit;
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.form .check { display: flex; align-items: center; gap: var(--space-2); }
+.check input { width: auto; height: auto; }
+.authority { min-inline-size: 0; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-sm); }
+.criteria { width: 100%; min-width: 480px; border-collapse: collapse; margin-top: var(--space-3); }
+.criteria :is(th, td) { text-align: start; padding: var(--space-2); border-bottom: 1px solid var(--border-default); }
+.criteria thead { background: var(--bg-subtle); color: var(--text-secondary); }
+.criteria tbody th { font-weight: 600; }
+.sourceFacts { display: grid; gap: var(--space-1); }
+.sourceFacts div { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr; gap: var(--space-2); align-items: baseline; }
+.sourceFacts dd { margin: 0; overflow-wrap: anywhere; }
+.sourceFacts dt { color: var(--text-secondary); }
+.previewBody { padding: var(--space-3); }
+.history, .manual { margin-top: var(--space-3) !important; }
+.history li, .manual li { margin-block: var(--space-2); }
+.json { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .overview, .fields, .sourceFacts div { grid-template-columns: 1fr; }
+}

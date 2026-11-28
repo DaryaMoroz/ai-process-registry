@@ -112,8 +112,9 @@ export function evaluateF2Kernel(config: ValidatedRuntimeConfig, context: F1Cont
     if (contradicts) { inconsistent = true; localReasons.push("INCONSISTENT_PATH_STATE"); }
 
     const review = architecture?.value.reviews.find(review => sameRef(review.value.interaction_ref, interaction.ref));
-    const reviewOK = !!review && eligible(review) && sameRef(review.value.scope_ref, context.scope_ref)
-      && review.value.completeness === "COMPLETE" && review.value.preserves_current_hypothesis_scope === "TRUE"
+    const reviewInScope = !!review && eligible(review) && sameRef(review.value.scope_ref, context.scope_ref)
+      && review.value.preserves_current_hypothesis_scope === "TRUE";
+    const reviewOK = reviewInScope && review.value.completeness === "COMPLETE"
       && review.value.reviewed_classes.length > 0 && review.value.inclusion_exclusion_rationales.length > 0
       && review.value.evidence_dispositions.length > 0
       && unique(review.value.admissible_options.map(option => option.path_ref))
@@ -141,6 +142,10 @@ export function evaluateF2Kernel(config: ValidatedRuntimeConfig, context: F1Cont
     const causeRef = inputs.requirement === "REQUIRED" && branchEligible && (degraded ? p.degradation_cause_ref
       : !(available && p?.service === "FULL") && criticalNoMechanism ? review?.value.own_cause_ref : null);
     const cause = causeRef && interaction.proof ? checkCause(causeRef, interaction.proof.proposition_ref, budget) : null;
+    const blockerCauseRef = inputs.requirement === "REQUIRED" && criticalNoMechanism ? review?.value.own_cause_ref : null;
+    const blockerCause = blockerCauseRef && interaction.proof
+      ? cause && causeRef && sameRef(blockerCauseRef, causeRef) ? cause : checkCause(blockerCauseRef, interaction.proof.proposition_ref, budget)
+      : null;
     if (cause) { capture(cause.dependency_closure); cause.reasons.forEach(reason => reasons.add(reason)); }
     let result: number | null = null;
     let rule = "F2_PATH_SELECTION_v2.0";
@@ -167,9 +172,23 @@ export function evaluateF2Kernel(config: ValidatedRuntimeConfig, context: F1Cont
     if (result === null) localReasons.push("MANDATORY_INTERACTION_UNKNOWN");
     localReasons.forEach(reason => reasons.add(reason));
     return { interaction, selected_path: path, component_scores: componentScores, path_minimum: pathMin.trace,
+      stage_refs: [interaction.ref, ...(path && rule !== "F2_CRITICAL_NO_MECHANISM_v2.0"
+        ? [path.ref, ...path.value.joint_required_member_refs, ...facts.flatMap(fact => fact ? [fact.ref] : [])] : []),
+        ...(review && rule === "F2_CRITICAL_NO_MECHANISM_v2.0" ? [review.ref, ...review.value.admissible_options.map(option => option.path_ref),
+          ...[review.value.no_viable_full_path, review.value.no_viable_substitute].flatMap(item => item ? [item.ref] : [])] : [])],
       selected_path_bindings: p ? { service: p.service, viability: p.viability, technical_mechanism_status: p.technical_mechanism_status,
         degradation_owner: cause?.eligible ? cause.owner : null } : null,
       cause, review, no_viable_full_path: noFull, no_viable_degraded_path: noDegraded, no_viable_substitute: noSubstitute,
+      full_path_review_complete: reviewOK,
+      blocker_cause: blockerCause,
+      blocker_local_conflict: contradicts,
+      preserving_full_path_proven: (available && p?.service === "FULL") || (reviewInScope && options.some(option => {
+        const candidate = byPath.get(key(option.path_ref));
+        return option.service === "FULL" && option.viability === "TRUE" && option.preserves_scope === "TRUE"
+          && !!candidate && eligible(candidate) && sameRef(candidate.value.interaction_ref, interaction.ref)
+          && candidate.value.service === "FULL" && candidate.value.viability === "TRUE"
+          && candidate.value.technical_mechanism_status === "AVAILABLE";
+      })),
       rule_id: rule, result, reasons: localReasons };
   });
 
@@ -244,6 +263,7 @@ export function evaluateF2Kernel(config: ValidatedRuntimeConfig, context: F1Cont
       integration_topology_complexity: topology, topology_score: topologyScore, interactions: interactionTrace, topology_conditions: selectors },
     dependency_closure: [...closure.values()].sort((a, b) => codePointOrder(key(a), key(b))),
     reasons: [...reasons].sort(codePointOrder), trace: { inputs: inputs.traces, assertions: checkedRecords,
+      used_stage_refs: [...interactionTrace.flatMap(item => item.stage_refs), ...[required, paths, architecture, topo].flatMap(item => item ? [item.ref] : [])],
       included_interactions: included.map(item => item.ref), excluded_interactions: qualified.filter(x => x.eligible && x.item.value.criticality === "OPTIONAL").map(x => x.item.ref),
       unselected_paths: pathList.filter(path => !path.value.selection).map(path => path.ref), overall: overall.trace },
   };

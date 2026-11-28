@@ -1,5 +1,8 @@
 node_modules/
 .next/
+.next-preview/
+.preview-data/
+preview-server*.log
 .registry-data/
 .test-data/
 coverage/

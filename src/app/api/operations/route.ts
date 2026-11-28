@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { service } from "@/server/runtime";
 import { ApplicationError, safeError } from "@/server/errors";
+import { loopbackOrigin } from "@/server/preview/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,9 @@ const string = (data: Record<string, unknown>, key: string) => {
 export async function POST(request: Request) {
   try {
     const origin = request.headers.get("origin");
-    if (origin && origin !== new URL(request.url).origin) throw new ApplicationError("ORIGIN_NOT_ALLOWED", "Источник запроса не разрешён.", 403);
+    if (origin && origin !== new URL(request.url).origin && origin !== loopbackOrigin(request)) {
+      throw new ApplicationError("ORIGIN_NOT_ALLOWED", "Источник запроса не разрешён.", 403);
+    }
     if (request.headers.get("content-type")?.startsWith("multipart/form-data")) {
       const form = await request.formData();
       const file = form.get("file");

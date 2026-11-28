@@ -1,4 +1,4 @@
-import { F1_DESCRIPTORS, f1RecordSchemas, isF1StructuredValue } from "./f1-inputs";
+import { F1_DESCRIPTORS, f1RecordSchemas, isF1StructuredValue, qualified, reviewSchema, truthSchema } from "./f1-inputs";
 import { evaluateF1Kernel, type F1CauseUse, f1ValueHash, normalizeF1Value, verifyF1Derived } from "./f1-kernel";
 import { createF1EvidenceChecks } from "./f1-evidence";
 import { structuredSchemas, type StructuredDescriptor } from "./structured";
@@ -12,11 +12,13 @@ import { compareDecimal, decodeDecimal, decodeRational, decimalRational, encodeR
 import type { Truth } from "./confirmation-eligibility";
 import type { AuthorityRecord } from "./authority";
 import { NUMERIC_PROFILE } from "./profile";
+import { roles } from "./role-policy";
 import { isValidatedRuntimeConfig, type ValidatedRuntimeConfig } from "./validator";
 
 import { f2Descriptors, f2Schemas, f2RecordSchemas } from "./f2-inputs";
 import { evaluateF2Kernel, verifyF2Derived } from "./f2-kernel";
-import { f5Descriptors, f5Schemas, f5RecordSchemas } from "./f5-inputs";
+import { f5AlternativeRecordSchemas, f5Descriptors, f5Schemas, f5RecordSchemas } from "./f5-inputs";
+import { bindF5AlternativeEvidence } from "./f5-alternatives";
 import { evaluateF5Kernel, verifyF5Derived } from "./f5-kernel";
 import { f4Descriptors, f4Schemas, f4RecordSchemas } from "./f4-inputs";
 import { evaluateF4Kernel, verifyF4Derived } from "./f4-kernel";
@@ -88,11 +90,41 @@ const scalar = (value: unknown): value is null | boolean | string | { readonly k
   value === null || typeof value === "boolean" || typeof value === "string" || shape({ kind: oneOf("decimal"), token: id })(value);
 const fact = shape({ ...factFields, value: (value): value is FactValue => scalar(value) || plain(value), status: oneOf("Confirmed", "Derived", "Inferred", "Unknown"),
   currentness_basis: ref("Evidence"), confirmation_ref: nullable(ref("ConfirmationRecord")), derivation_provenance: nullable(derived) });
-const snapshot = shape({
+const snapshotFields = {
   ref: ref("InputSnapshot"), mode, process_id: id, primary_analysis_unit_id: id, versions,
   config_sha256: hash, context, captured_at: timestamp, authority_records: records, facts: records,
   conflict_disposition_refs: list(ref("ConflictDisposition")), atomic_cause_refs: list(ref("AtomicRootCause")),
+};
+const baseSnapshot = shape(snapshotFields);
+const f5AlternativeEvidence = shape({ reviews: records, terminal_assertions: records });
+const pairQualification = qualified("AxisPairQualification", shape({
+  value_snapshot_ref: ref("AxisSnapshot"), feasibility_snapshot_ref: ref("AxisSnapshot"),
+  value_context_ref: ref("AssessmentContext"), value_baseline_ref: ref("ProcessValueBaseline"),
+  process_context_ref: ref("ProcessContext"), hypothesis_ref: ref("Hypothesis"), scope_ref: ref("AssessmentScope"),
+  proved_context_mismatch: truthSchema, previous_compatibility_lost_after_relevant_change: truthSchema,
+  compatible_process_baseline_context: truthSchema, hypothesis_assumptions_apply: truthSchema,
+}));
+const riskCandidate = shape({ ref: ref("RiskCandidate"), context_ref: ref("AssessmentContext"),
+  scope: ref("AssessmentScope"), grounds: id, potential_constraint: id,
+  affected_propositions_criteria: list(shape({ criterion_id: oneOf("F1", "F2", "F3", "F4", "F5"),
+    proposition_ref: nullable(ref("Proposition")) })),
+  required_verification: id, domain_role: oneOf(...roles), confirmation_status: oneOf("UNCONFIRMED", "UNKNOWN"),
 });
+type Snapshot = Checked<typeof baseSnapshot> & {
+  readonly f5_alternative_evidence?: Checked<typeof f5AlternativeEvidence>;
+  readonly f3_alternative_reviews?: readonly unknown[];
+  readonly pair_qualifications?: readonly unknown[];
+  readonly risk_candidates?: readonly unknown[];
+};
+const snapshot: Check<Snapshot> = (value): value is Snapshot => {
+  if (!plain(value)) return false;
+  const { f5_alternative_evidence, f3_alternative_reviews, pair_qualifications, risk_candidates, ...base } = value;
+  return baseSnapshot(base)
+    && (!Object.hasOwn(value, "f5_alternative_evidence") || f5AlternativeEvidence(f5_alternative_evidence))
+    && (!Object.hasOwn(value, "f3_alternative_reviews") || records(f3_alternative_reviews))
+    && (!Object.hasOwn(value, "pair_qualifications") || records(pair_qualifications))
+    && (!Object.hasOwn(value, "risk_candidates") || records(risk_candidates));
+};
 const envelope = shape({
   request_id: id, mode, context_ref: ref("AssessmentContext"),
   input_snapshot_ref: ref("InputSnapshot"), input_snapshot_sha256: hash,
@@ -136,6 +168,10 @@ function indexRecordIdentities(input: AssessmentInput, identities: Map<string, s
 
 
   if (!register(input.context) || !input.authority_records.every(register)) return false;
+  const alternative = input.f5_alternative_evidence;
+  if ([...(alternative?.reviews ?? []), ...(alternative?.terminal_assertions ?? []), ...(input.f3_alternative_reviews ?? []),
+    ...(input.pair_qualifications ?? []), ...(input.risk_candidates ?? [])].some(raw =>
+    plain(raw) && anyRef(raw.ref) && !register(normalizeF1Value(raw)))) return false;
   return input.facts.every(raw => {
     const entry = canonicalFact(raw);
     return register(entry) && (!plain(entry) || typeof entry.descriptor_ref !== "string"
@@ -148,7 +184,11 @@ function indexRecordIdentities(input: AssessmentInput, identities: Map<string, s
 export function assessmentSnapshotHash(input: unknown): string {
   const captured: unknown = captureInputData(input).captured;
   if (!snapshot(captured)) throw new TypeError("Invalid input snapshot.");
-  return captureInputData({ ...captured, authority_records: canonicalRecords(captured.authority_records), facts: canonicalRecords(captured.facts).map(canonicalFact) }).sha256;
+  return captureInputData({ ...captured, authority_records: canonicalRecords(captured.authority_records), facts: canonicalRecords(captured.facts).map(canonicalFact),
+    ...(captured.f5_alternative_evidence ? { f5_alternative_evidence: normalizeF1Value(captured.f5_alternative_evidence) } : {}),
+    ...(captured.f3_alternative_reviews ? { f3_alternative_reviews: normalizeF1Value(captured.f3_alternative_reviews) } : {}),
+    ...(captured.pair_qualifications ? { pair_qualifications: normalizeF1Value(captured.pair_qualifications) } : {}),
+    ...(captured.risk_candidates ? { risk_candidates: normalizeF1Value(captured.risk_candidates) } : {}) }).sha256;
 }
 
 function matchingVersions(config: ValidatedRuntimeConfig, value: Checked<typeof versions>, inputVersion: string): boolean {
@@ -204,7 +244,9 @@ function captureAssessmentRequest(request: unknown, config: ValidatedRuntimeConf
   if (!matchingVersions(config, input.versions, inputVersion) || Object.entries(input.versions).some(([key, value]) =>
     captured.expected_versions[key as keyof typeof input.versions] !== value)
     || input.config_sha256 !== config.packageIdentity.configSha256) return failure("INPUT_VERSION_MISMATCH");
-  if (captured.mode !== input.mode || !sameRef(captured.context_ref, context.ref)
+  if (captured.mode !== input.mode || ((input.f5_alternative_evidence || input.f3_alternative_reviews || input.pair_qualifications || input.risk_candidates)
+    && (input.mode !== "FEASIBILITY" || inputVersion !== ASSESSMENT_INPUT_VERSION))
+    || !sameRef(captured.context_ref, context.ref)
     || !sameRef(captured.input_snapshot_ref, input.ref) || context.process_id !== input.process_id
     || context.primary_analysis_unit_id !== input.primary_analysis_unit_id
     || (captured.mode === "FEASIBILITY" ? !feasibilityContext(context) : !valueContext(context))
@@ -217,8 +259,9 @@ function captureAssessmentRequest(request: unknown, config: ValidatedRuntimeConf
       .some(([included, excluded]) => included.some(item => excluded.includes(item)))) return failure("INPUT_ENVELOPE_INVALID");
   if (assessmentSnapshotHash(input) !== captured.input_snapshot_sha256) return failure("SNAPSHOT_INTEGRITY_FAILURE");
 
-  if (!indexRecordIdentities(input, new Map())) return failure("INPUT_ENVELOPE_INVALID");
-  return { ok: true as const, captured };
+  const identities = new Map<string, string>();
+  if (!indexRecordIdentities(input, identities)) return failure("INPUT_ENVELOPE_INVALID");
+  return { ok: true as const, captured, recordIdentities: Object.freeze(Object.fromEntries(identities)) };
 }
 
 function inputFailure(error: unknown) {
@@ -719,8 +762,31 @@ export function bindAssessmentV2(request: unknown, config: ValidatedRuntimeConfi
         evaluation_stage: evaluationStage, assessment_time: assessmentTime };
       const absence_bindings = requirement.value === "CONFIRMED_NOT_REQUIRED"
         ? evaluateAbsenceInputs("F3", evaluationStage, budget) : null;
-      return Object.freeze({ ...result, ...identity, versions: input.versions, absence_bindings,
+      const alternatives = include ? [] : evaluateF3Alternatives(input.f3_alternative_reviews ?? [], evaluationStage, budget);
+      return Object.freeze({ ...result, ...identity, versions: input.versions, absence_bindings, alternatives,
         verifyDerived: (candidate: unknown) => verifyF3Derived(result, identity, candidate) });
+    }
+    function evaluateF3Alternatives(raw: readonly unknown[], evaluationStage: Checked<typeof stage>, budget: EvaluationBudget) {
+      if (!raw.length) return [];
+      if (!feasibilityContext(context)) throw new KernelFailure("INTERNAL_EXECUTION_FAILURE", "F3 requires a captured hypothesis assessment.");
+      const reviews = (normalizeF1Value(raw) as readonly unknown[]).filter(reviewSchema);
+      const checks = createF1EvidenceChecks(config, authority, context, assessmentTime, evaluationStage,
+        reviews, budget, input.conflict_disposition_refs, () => null, "F3", { AlternativeReview: reviewSchema });
+      return immutable(reviews.map(review => {
+        const evidence = checks.check(review, "technical_maturity_validation", false, budget);
+        const details = review.value;
+        const options = details.admissible_options;
+        const scoped = evidence.eligible && details.subject_ref.record_type === "TechnicalCapability"
+          && sameRef(details.scope, context.scope_ref) && details.preserves_hypothesis_and_scope === "TRUE";
+        const validOptions = options.every(option => option.option_ref.record_type === "TechnicalApproach")
+          && new Set(options.map(option => option.option_ref.id)).size === options.length;
+        const complete = scoped && validOptions && details.completeness === "COMPLETE" && !!review.proof
+          && sameRef(details.completeness_confirmation_ref, review.proof.confirmation_ref) && details.reviewed_classes.length > 0
+          && details.inclusion_exclusion_rationales.length > 0 && details.evidence_dispositions.length > 0;
+        return { review, evidence, scoped, complete,
+          viable: scoped && validOptions && options.some(option => option.viable === "TRUE"),
+          no_viable: complete && options.length > 0 && options.every(option => option.viable === "FALSE") };
+      }));
     }
     function evaluateF4Inputs(evaluationStage: Checked<typeof stage>, budget = new EvaluationBudget(), include?: F1CauseUse) {
       if (input.mode !== "FEASIBILITY" || !feasibilityContext(context)) {
@@ -777,8 +843,31 @@ export function bindAssessmentV2(request: unknown, config: ValidatedRuntimeConfi
       }, budget);
       const identity = { input_snapshot_ref: input.ref, input_snapshot_sha256: inputHash,
         evaluation_stage: evaluationStage, assessment_time: assessmentTime };
-      return Object.freeze({ ...result, ...identity, versions: input.versions,
+      const alternative_evidence = !include && input.f5_alternative_evidence
+        ? evaluateF5Alternatives(input.f5_alternative_evidence, effects, evaluationStage, budget) : null;
+      return Object.freeze({ ...result, ...identity, versions: input.versions, alternative_evidence,
         verifyDerived: (candidate: unknown) => verifyF5Derived(result, identity, candidate) });
+    }
+    function evaluateF5Alternatives(raw: Checked<typeof f5AlternativeEvidence>, effects: unknown,
+      evaluationStage: Checked<typeof stage>, budget: EvaluationBudget) {
+      if (!feasibilityContext(context)) throw new KernelFailure("INTERNAL_EXECUTION_FAILURE", "F5 requires a captured hypothesis assessment.");
+      const alternatives = normalizeF1Value(raw) as Checked<typeof f5AlternativeEvidence>;
+      const roots = new Map<string, TypedRef<"AtomicRootCause">>();
+      const ownerCheck: { check?: ReturnType<typeof createAtomicOwnerConflictCheckV2> } = {};
+      const checks = createF1EvidenceChecks(config, authority, context, assessmentTime, evaluationStage,
+        [effects, alternatives], budget, input.conflict_disposition_refs, id => ownerCheck.check?.(id) ?? null,
+        "F5", { ...f5RecordSchemas, ...f5AlternativeRecordSchemas }, pointer => roots.set(refKey(pointer), pointer));
+      const projected = { reviews: checks.project(alternatives.reviews) as readonly unknown[],
+        terminal_assertions: checks.project(alternatives.terminal_assertions) as readonly unknown[] };
+      const projectedEffects = checks.project(effects);
+      const initial = bindF5AlternativeEvidence(context, projectedEffects, projected, checks.check, checks.checkCause, budget);
+      // Terminal-only causes participate in the independent owner check.
+      if (roots.size) ownerCheck.check = createAtomicOwnerConflictCheckV2(config, authority, context,
+        [...projectApplicableCauses(evaluationStage, budget), ...roots.values()], assessmentTime, budget, evaluationStage);
+      const qualified = ownerCheck.check
+        ? bindF5AlternativeEvidence(context, projectedEffects, projected, checks.check, checks.checkCause, budget) : initial;
+      budget.accountTraceBytes(Buffer.byteLength(JSON.stringify(checks.conflictTrace), "utf8"));
+      return immutable({ ...qualified, conflicts: checks.conflictTrace });
     }
     function evaluateOwnerInputs(criterion: Parameters<typeof filterOwnerPropositionsV2>[3], mandatoryInputs: ReadonlySet<string>,
       budget = new EvaluationBudget(), evaluationStage: Checked<typeof stage> = "INTERVIEW_SCORE") {
@@ -786,7 +875,30 @@ export function bindAssessmentV2(request: unknown, config: ValidatedRuntimeConfi
       return filterOwnerPropositionsV2(config, authority, context, criterion,
         projectApplicableCauses(evaluationStage, budget), mandatoryInputs, assessmentTime, budget, [], evaluationStage);
     }
-    return Object.freeze({ ok: true as const, bound: Object.freeze({ snapshot: input, authority, request: captured, evaluateFactInput, evaluateNumericProducer, evaluateValueInputs, evaluateAbsenceInputs, evaluateOwnerInputs,
+    function evaluatePairQualifications(budget: EvaluationBudget) {
+      if (!feasibilityContext(context)) return [];
+      const candidates = (normalizeF1Value(input.pair_qualifications ?? []) as readonly unknown[]).filter(pairQualification);
+      const checks = createF1EvidenceChecks(config, authority, context, assessmentTime, "INTERVIEW_SCORE", candidates,
+        budget, input.conflict_disposition_refs, () => null, "F3", { AxisPairQualification: pairQualification });
+      return immutable(candidates.map(item => ({
+        item, evidence: checks.check(item, businessDomain, false, budget),
+        scope_matches: sameRef(item.value.hypothesis_ref, context.hypothesis_ref)
+          && sameRef(item.value.scope_ref, context.scope_ref) && sameRef(item.value.process_context_ref, context.process_context_ref),
+      })));
+    }
+    function bindRiskCandidates() {
+      if (!feasibilityContext(context)) return [];
+      return (normalizeF1Value(input.risk_candidates ?? []) as readonly unknown[]).filter(riskCandidate)
+        .filter(item => sameRef(item.context_ref, context.ref) && sameRef(item.scope, context.scope_ref)
+          && item.affected_propositions_criteria.length > 0 && item.affected_propositions_criteria.every(target => {
+            if (!target.proposition_ref) return true;
+            const proposition = authority.lookup(target.proposition_ref);
+            return !!proposition && sameRef(proposition.context_ref, context.ref);
+          }));
+    }
+    return Object.freeze({ ok: true as const, bound: Object.freeze({ snapshot: input, authority, request: captured,
+      recordIdentityHashes: validated.recordIdentities, evaluateFactInput, evaluateNumericProducer, evaluateValueInputs, evaluateAbsenceInputs, evaluateOwnerInputs,
+      evaluatePairQualifications, bindRiskCandidates,
       evaluateF1Inputs: (evaluationStage: Checked<typeof stage>, budget?: EvaluationBudget) => evaluateF1Inputs(evaluationStage, budget),
       evaluateF2Inputs: (evaluationStage: Checked<typeof stage>, budget?: EvaluationBudget) => evaluateF2Inputs(evaluationStage, budget),
       evaluateF3Inputs: (evaluationStage: Checked<typeof stage>, budget?: EvaluationBudget) => evaluateF3Inputs(evaluationStage, budget),

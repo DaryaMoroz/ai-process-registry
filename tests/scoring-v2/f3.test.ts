@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { assessmentSnapshotHash, bindAssessmentV2 } from "../../src/server/scoring-v2/binder";
 import { dimensions, f3Descriptors, type F3Component } from "../../src/server/scoring-v2/f3-inputs";
 import { captureInputData } from "../../src/server/scoring-v2/input-data";
+import { evaluateV2 } from "../../src/server/scoring-v2/rule-engine";
 import { config, context, fixture } from "./f1-fixtures";
 
 const ref = <K extends string>(record_type: K, id: string, version = "1") => ({ record_type, id, version });
@@ -16,6 +17,7 @@ type Options = {
   remediation?: string; foreign?: boolean; invalidTest?: boolean; uncertainty?: string[];
   noProofOfNone?: boolean; contradiction?: boolean; revisionMismatch?: boolean; bounded?: boolean;
   incompleteUncertainty?: boolean; bothNoneAndUncertainty?: boolean; supporting?: "TRUE" | "FALSE" | "UNKNOWN";
+  alternative?: "complete" | "viable" | "wrong-scope";
 };
 function make(options: Options = {}) {
   const f = fixture({}, false, true);
@@ -93,9 +95,22 @@ function make(options: Options = {}) {
       f.wrap(options.approach ?? true, "#/criteria/F3/inputs/solution_approach_defined"),
       f.wrap(options.defined ?? true, "#/criteria/F3/inputs/technical_success_criteria_defined"));
     for (const [pointer, value] of inputs) f.facts.push(f.wrap(pointer === invalid ? { ...value, extra: true } : value, pointer));
+    const reviews = options.alternative ? [f.sign("AlternativeReview", "tech-alt", {
+      subject_ref: cap.ref, scope: options.alternative === "wrong-scope" ? ref("AssessmentScope", "other") : context.scope_ref,
+      search_boundaries: "All bounded approaches", reviewed_classes: ["Independent candidate"],
+      admissible_options: [{ option_ref: ref("TechnicalApproach", "other"), viable: options.alternative === "viable" ? "TRUE" : "FALSE",
+        rationale: "Checked against the capability acceptance condition", evidence_refs: [evidence] }],
+      inclusion_exclusion_rationales: ["Covered the accepted technical search boundaries"],
+      evidence_dispositions: [{ evidence_ref: evidence, rationale: "Current and exact" }],
+      completeness: options.alternative === "viable" ? "INCOMPLETE" : "COMPLETE",
+      completeness_confirmation_ref: ref("ConfirmationRecord", "tech-alt-" +
+        f.records.filter(item => (item.ref as { record_type: string }).record_type === "ExactAttestation").length),
+      preserves_hypothesis_and_scope: "TRUE",
+    }, domain)] : [];
     const request = f.request();
-    const input = reverse ? { ...request.input_snapshot, facts: [...request.input_snapshot.facts].reverse(),
-      authority_records: [...request.input_snapshot.authority_records].reverse() } : request.input_snapshot;
+    const snapshot = options.alternative ? { ...request.input_snapshot, f3_alternative_reviews: reviews } : request.input_snapshot;
+    const input = reverse ? { ...snapshot, facts: [...request.input_snapshot.facts].reverse(),
+      authority_records: [...request.input_snapshot.authority_records].reverse() } : snapshot;
     const result = bindAssessmentV2({ ...request, input_snapshot: input, input_snapshot_sha256: assessmentSnapshotHash(input) }, config);
     if (!result.ok) throw new Error(result.code);
     return result.bound;
@@ -103,6 +118,22 @@ function make(options: Options = {}) {
 }
 const run = (options?: Options) => make(options).bind().evaluateF3Inputs("INTERVIEW_SCORE");
 const output = (result: ReturnType<typeof run>, id: string) => result.producers.find(item => item.rule_id === id)?.value;
+
+it.each([
+  ["complete", "CONFIRMED"], ["viable", "CONFIRMED_ABSENT"], ["wrong-scope", "UNKNOWN"], [undefined, "UNKNOWN"],
+] as const)("C2 F3 qualifies the independent alternative review %s", (alternative, status) => {
+  const result = evaluateV2(make({ states: ["CONFIRMED_FAILED"], maturity: "UNKNOWN", alternative }).bind().request, config);
+  if (!result.ok || result.mode !== "FEASIBILITY") throw new Error("Expected a FEASIBILITY result");
+  expect(result.criteria.find(item => item.criterion_id === "F3")?.score).toBeNull();
+  expect(result.blockers).toMatchObject([{ type: "NO_TECHNICALLY_VIABLE_APPROACH", status }]);
+});
+
+it("C2 V2I-B06 does not treat R&D and a numeric 1 as technical impossibility", () => {
+  const result = evaluateV2(make({ uncertainty: ["R_AND_D"] }).bind().request, config);
+  if (!result.ok || result.mode !== "FEASIBILITY") throw new Error("Expected a FEASIBILITY result");
+  expect(result.criteria[2].score).toBe(1);
+  expect(result.blockers).toMatchObject([{ type: "NO_TECHNICALLY_VIABLE_APPROACH", status: "UNKNOWN" }]);
+});
 
 describe("C1-F3 via bindAssessmentV2", () => {
   it.each(Object.values(f3Descriptors))("qualifies and rejects a malformed record at %s", descriptor => {

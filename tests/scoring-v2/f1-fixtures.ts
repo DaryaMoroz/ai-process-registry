@@ -29,6 +29,7 @@ type Domain = typeof business | typeof data | "legal_regulatory_mandatory" | "in
   | "expected_effect_kpi_meaning" | "measurement_design_comparability_attribution" | "measurement_baseline_source";
 export type Options = {
   percent?: number; groupCount?: number; secondPercent?: number; unknownUnit?: boolean; zeroDenominator?: boolean;
+  coverageCounts?: { total: number; covered: number };
   critical?: boolean; relevance?: "TRUE" | "FALSE" | "UNKNOWN"; reviewComplete?: boolean; viable?: "TRUE" | "FALSE" | "UNKNOWN";
   unavailable?: "TRUE" | "FALSE" | "UNKNOWN"; owner?: "F1" | "F4" | "UNKNOWN"; access?: string;
   readiness?: string; allExcluded?: boolean; excludeDimension?: string; unknownApplicability?: boolean; missingDimension?: boolean;
@@ -100,8 +101,8 @@ export function fixture(options: Options = {}, includeF2Authority = false, inclu
   const groupCount = options.groupCount ?? 1;
   for (let index = 0; index < groupCount; index++) {
     const gid = "g" + index, pid = "plan" + index;
-    const percent = index === 1 ? options.secondPercent ?? 30 : options.percent ?? 100;
-    const total = options.zeroDenominator ? 0 : 100;
+    const covered = options.coverageCounts?.covered ?? (index === 1 ? options.secondPercent ?? 30 : options.percent ?? 100);
+    const total = options.zeroDenominator ? 0 : options.coverageCounts?.total ?? 100;
     const dimensions = dimensionNames.filter((_, i) => !(options.missingDimension && i === 0)).map(dimension => sign(
       "ReadinessDimension", gid + "-" + dimension, {
         dimension, required_property: "required property", observed_state: "observed", transformation_remediability: "qualified preparation",
@@ -113,9 +114,9 @@ export function fixture(options: Options = {}, includeF2Authority = false, inclu
       source_owner: "data owner", required_resource: "dataset", verified_retrieval_method: "retrieval", retrieval_conditions: "conditions" });
     const groupValue = {
       purpose: "required dataset", coverage_basis: "REQUIRED_RECORDS", total_required_units: total,
-      covered_required_units: options.zeroDenominator ? 0 : percent,
+      covered_required_units: options.zeroDenominator ? 0 : covered,
       units: Array.from({ length: total }, (_, i) => ({ id: "u" + i,
-        status: options.unknownUnit && i === 0 ? "UNKNOWN" : i < percent ? "PRESENT" : "CONFIRMED_ABSENT", evidence_refs: [evidence] })),
+        status: options.unknownUnit && i === 0 ? "UNKNOWN" : i < covered ? "PRESENT" : "CONFIRMED_ABSENT", evidence_refs: [evidence] })),
       criticality: options.critical ? "CRITICAL" : "NON_CRITICAL", selected_sourcing_plan_ref: ref("SourcingPlan", pid),
       scope: context.scope_ref, period, population: context.population, completeness: "COMPLETE", completeness_evidence_refs: [evidence],
       requirement_universe: "full requirement universe", covered_unit_meaning: "one case record", period_boundaries: period,

@@ -216,7 +216,9 @@ export function evaluateF5Kernel(config: ValidatedRuntimeConfig, context: F5Cont
     }, choices: choices.map(choice => ({ effect_ref: choice.effect_ref, candidate_refs: choice.candidates.map(item => item.ref),
       chosen: choice.chosen?.ref ?? null, indicators_fixed: choice.indicators_fixed })),
     secondary_effects: roles.filter(({ item }) => item.value.role === "SECONDARY_CONTEXT").map(({ item }) => item.ref),
-    measurements: evaluated, formal_minimum: min.trace },
+    measurements: evaluated, formal_minimum: min.trace,
+    used_stage_refs: [...evaluated.flatMap(item => item.stage_refs), ...formal.map(({ item }) => item.ref),
+      ...[effects, designs, freeze].flatMap(item => item ? [item.ref] : [])] },
     reasons: [...reasons].sort(codePointOrder),
   };
   budget.accountTraceBytes(Buffer.byteLength(JSON.stringify(result), "utf8"));

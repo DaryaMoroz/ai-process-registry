@@ -8,11 +8,12 @@ import { Alert, Card } from "@/shared/ui";
 import { SourceDrawer } from "@/features/source/SourceDrawer";
 import { ProcessSelection, RegistryFileSummary, RegistryIssues, RegistryUpload, RegistryValidationSummary, SheetSelection } from "./components";
 
-export function RegistryPage({ api = defaultApi, fixture }: {
+export function RegistryPage({ api = defaultApi, fixture, preview = false }: {
   api?: Api;
   fixture?: { sessionKey: string; entry: (registry: RegistryProcessingView) => string | null };
+  preview?: boolean;
 }) {
-  const sessionKey = fixture?.sessionKey ?? "registry-slice-current-upload";
+  const sessionKey = fixture?.sessionKey ?? (preview ? "registry-v2-preview-upload" : "registry-slice-current-upload");
   const [registry, setRegistry] = useState<RegistryProcessingView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,13 +72,15 @@ export function RegistryPage({ api = defaultApi, fixture }: {
     } catch (e) { if (current(ticket)) setError(errorMessage(e)); }
     finally { if (current(ticket)) setBusy(false); }
   };
-  const entry = registry && fixture?.entry(registry);
+  const entry = registry && (preview
+    ? registry.canContinue && "/processes?registryVersion=" + encodeURIComponent(registry.registryVersionId)
+    : fixture?.entry(registry));
   return <div className="registry-page"><header className="page-heading"><p className="eyebrow">Анализ реестра процессов</p><h1>Загрузка реестра</h1><p>{fixture ? "Выберите файл Excel, чтобы открыть демонстрационные данные." : "Загрузите Excel, выберите лист и откройте процесс для первичной оценки."}</p></header>
     <RegistryUpload busy={busy} onFile={upload} />
     {error && <Alert retry={registry ? () => select(registry, registry.selectedSheet) : undefined}>{error}</Alert>}
     {registry && <><Card><RegistryFileSummary registry={registry} /><SheetSelection registry={registry} onSelect={sheet => select(registry, sheet)} /><RegistryValidationSummary registry={registry} retry={() => select(registry, registry.selectedSheet)} />
       {registry.state !== "READING" && <details className="registry-issues" open={registry.state === "ERROR"}><summary>Качество данных · {registry.issues.length}</summary><RegistryIssues issues={registry.issues} onSource={setSource} /></details>}
-    </Card>{fixture ? (entry && <Link className="button button-primary" href={entry}>Открыть процессы</Link>) : <ProcessSelection registry={registry} selected={selected} onSelect={setSelected} />}</>}
+    </Card>{fixture || preview ? (entry && <Link className="button button-primary" href={entry}>Открыть процессы</Link>) : <ProcessSelection registry={registry} selected={selected} onSelect={setSelected} />}</>}
     {source && <SourceDrawer key={source} sourceReferenceId={source} onClose={() => setSource(null)} api={api} />}
   </div>;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { evaluateV2 } from "../../src/server/scoring-v2/rule-engine";
 import { assessmentSnapshotHash, bindAssessmentV2, requalifyAssessmentInputV1 } from "../../src/server/scoring-v2/binder";
 import { f2Descriptors } from "../../src/server/scoring-v2/f2-inputs";
 import { captureInputData } from "../../src/server/scoring-v2/input-data";
@@ -141,6 +142,7 @@ describe("C1 F2 from captured facts through the binder", () => {
   it.each([
     [{ unmanageable_in_scope_confirmed: "TRUE", cycle: "UNKNOWN" }, "UNMANAGEABLE_IN_CURRENT_SCOPE", 1],
     [{ transactional_consistency: "TRUE" }, "COMPLEX_ORCHESTRATION", 2],
+    [{ cycle: "TRUE" }, "COMPLEX_ORCHESTRATION", 2],
     [{ bounded_coordination_driver: "TRUE" }, "COORDINATED_MULTI_SYSTEM", 3],
     [{}, "SIMPLE", 5],
     [{ cycle: "UNKNOWN" }, null, null],
@@ -176,4 +178,10 @@ it("keeps UNKNOWN selected-path viability from triggering the adverse critical b
 
 it("does not count partial service as a full CRITICAL substitute", () => {
   expect(output(run({ criticality: "CRITICAL", degraded: true, noPathReview: true }), "F2_CRITICAL_NO_MECHANISM_v2.0")).toEqual([1]);
+});
+
+it("C2 V2I-B01 F2 confirms the reviewed own technical failure", () => {
+  const result = evaluateV2(make({ criticality: "CRITICAL", missingPath: true, noPathReview: true }).bind().request, config);
+  if (!result.ok || result.mode !== "FEASIBILITY") throw new Error("Expected a FEASIBILITY result");
+  expect(result.blockers).toMatchObject([{ type: "CRITICAL_INTEGRATION_UNAVAILABLE", status: "CONFIRMED" }]);
 });

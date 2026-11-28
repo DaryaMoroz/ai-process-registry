@@ -201,6 +201,7 @@ export function evaluateF5Measurement(config: ValidatedRuntimeConfig, context: F
       attribution_score: mapScore(config, "ATTRIBUTION", attributionLevel),
     };
     return { ref: pointer, bindings, components, indicator_minimum: indicatorMinimum.trace, proxy_qualification: transferability,
+      stage_refs: [pointer, i.baseline, i.method, i.comparison, i.attribution, ...(i.proxy && transferability ? [i.proxy.ref] : [])],
       baseline_exposure: baselineStatus !== null ? "QUALIFIED" : null };
   });
   const joint = {
@@ -216,5 +217,7 @@ export function evaluateF5Measurement(config: ValidatedRuntimeConfig, context: F
   };
   return { ref: design.ref, effect_ref: d.effect_ref, mode: d.indicator_set_mode, attribution_mode: d.attribution_mode,
     exposure: { ref: d.exposure.ref, known: exposureKnown, state: exposure.state, start_time: exposure.start_time },
-    rows, sourceConditions, sourceStatus, sources, components, joint, effect: min(Object.values(components)) };
+    rows, sourceConditions, sourceStatus, sources, components, joint, effect: min(Object.values(components)),
+    stage_refs: [design.ref, d.effect_ref, d.exposure.ref, ...rows.flatMap(row => row.stage_refs),
+      ...sources.filter(row => !row.excluded).map(row => row.ref)] };
 }
