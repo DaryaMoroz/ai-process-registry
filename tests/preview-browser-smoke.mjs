@@ -37,6 +37,8 @@ try {
   const uploadedBody = await uploaded.json();
   assert.ok(uploaded.ok(), JSON.stringify(uploadedBody));
   assert.equal(uploadedBody.checksum, createHash("sha256").update(workbook).digest("hex"));
+  await expect(page.getByRole("button", { name: "Запустить обработку" })).toBeEnabled();
+  await page.getByRole("button", { name: "Запустить обработку" }).click();
   await page.getByRole("link", { name: "Открыть процессы" }).click();
   await page.getByRole("button", { name: row.D }).click();
   await page.getByRole("link", { name: "Открыть возможности процесса" }).click();
