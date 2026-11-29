@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { Database, DQIssue, ProcessRecord, RegistryRecord, ScoreSnapshot, InputSnapshot } from "./domain";
+import type { Database, DQIssue, ProcessRecord, SourceRow, RegistryRecord, ScoreSnapshot, InputSnapshot } from "./domain";
 import { RESULT_CONTRACT_VERSION, type ProcessCardView, type RegistryProcessingView, type SourceDetailsView, type WorkbookMetadataResult } from "@/shared/contracts";
 import { isSlice02Snapshot } from "@/shared/scoreContract";
 import { LocalStore, audit } from "./store";
@@ -8,7 +8,7 @@ import { ApplicationError, safeError } from "./errors";
 import { sha256 } from "./identity";
 import { readWorkbook } from "./registry/parser";
 import { PROFILE, columns } from "./registry/profile";
-import { mapSheet } from "./registry/mapping";
+import { mapSheet, restoreExtraHeaders } from "./registry/mapping";
 import { loadConfig, type LoadedConfig } from "./scoring/config";
 import { calculatePreScore, eligibleForPre, excludedReason, ENGINE_VERSION, assertPublishable } from "./scoring/engine";
 import { ownValue } from "./lookup";
@@ -72,14 +72,16 @@ export class RegistryService {
       return { view: registry.view, runId };
     });
   }
-  processSheet(registryVersionId: string, runId: string): void {
+  processSheet(registryVersionId: string, runId: string, afterMapping?: (process: ProcessRecord, row: SourceRow, registry: RegistryProcessingView) => void): void {
     const registry = ownValue(this.store.read().registries, registryVersionId);
     if (!registry || registry.runId !== runId) return;
     try {
       const bytes = this.store.readOriginal(registryVersionId);
       if (sha256(bytes) !== registry.view.checksum) throw new ApplicationError("SOURCE_CHECKSUM_MISMATCH", "Контрольная сумма сохранённого файла изменилась.", 409);
       const cached = ownValue(registry.sheets, registry.view.selectedSheet);
-      const result = cached ? null : mapSheet(readWorkbook(bytes, registry.view.fileName).readSheet(registry.view.selectedSheet), registryVersionId, registry.view.fileName, new Date().toISOString());
+      const parsed = !cached || (afterMapping && cached.rows.some(row => row.cells.some(cell => cell.canonicalField === "unmapped" && !cell.officialHeader)))
+        ? readWorkbook(bytes, registry.view.fileName).readSheet(registry.view.selectedSheet) : null;
+      const result = cached ? null : mapSheet(parsed!, registryVersionId, registry.view.fileName, new Date().toISOString(), undefined, !!afterMapping);
       if (sha256(this.store.readOriginal(registryVersionId)) !== registry.view.checksum) throw new ApplicationError("SOURCE_CHECKSUM_MISMATCH", "Контрольная сумма файла не совпадает после чтения.", 409);
       this.store.transaction(db => {
         const current = ownValue(db.registries, registryVersionId);
@@ -94,8 +96,11 @@ export class RegistryService {
         current.view.canContinue = sheet.processIds.length > 0;
         current.view.state = sheet.issues.some(i => i.severity !== "INFO") ? "WARNING" : "VALID";
         current.view.issues = sheet.issues;
+        if (cached && afterMapping && parsed) restoreExtraHeaders(sheet.rows, parsed);
+        const rowsById = new Map(sheet.rows.map(row => [row.sourceRowId, row]));
         current.view.selectableProcesses = sheet.processIds.map(id => {
-          const p = requireProcess(db, id); const row = sheet.rows.find(r => r.sourceRowId === p.sourceRowId)!;
+          const p = requireProcess(db, id); const row = rowsById.get(p.sourceRowId)!;
+          afterMapping?.(p, row, current.view);
           return { processId: id, processName: p.analysisUnit.name, officialProcessCode: p.facts.find(f => f.field === "official_process_code")?.value as string ?? null,
             sourceRef: `${current.view.fileName} / ${p.sheetName} / строка ${row.excelRowNumber}` };
         });

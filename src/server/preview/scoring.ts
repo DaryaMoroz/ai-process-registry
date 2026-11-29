@@ -12,7 +12,7 @@ import { FROZEN_PACKAGE, NUMERIC_PROFILE } from "../scoring-v2/profile";
 import { evaluateV2 } from "../scoring-v2/rule-engine";
 import { archiveSnapshotV2 } from "../scoring-v2/snapshot-runtime";
 import { validateConfigV2 } from "../scoring-v2/validator";
-import type { Baseline, Declaration, ManualFact, ManualField, Opportunity, Screening } from "@/v2/preview/contract";
+import type { Baseline, Declaration, ManualFact, ManualField, Opportunity } from "@/v2/preview/contract";
 
 const ref = <T extends string>(record_type: T, id: string) => ({ record_type, id, version: "1" });
 const domain = "business_requirement_scope_criticality";
@@ -165,21 +165,20 @@ export function calculate(runtime: Awaited<ReturnType<typeof previewConfig>>, pr
     evidenceByFact.set(key, item.source);
   }
   const { config, versions, build } = runtime;
-  function request(mode: "VALUE" | "SCREENING") {
+  function valueRequest() {
+    const mode = "VALUE" as const;
     const input_snapshot = { ref: ref("InputSnapshot", mode + "-" + id), mode, process_id: process.processId,
       primary_analysis_unit_id: unit, versions, config_sha256: config.packageIdentity.configSha256, context,
       captured_at: now, authority_records, facts, conflict_disposition_refs: [], atomic_cause_refs: [] };
     return { request_id: mode + "-" + id, mode, context_ref: context.ref, input_snapshot_ref: input_snapshot.ref,
       input_snapshot_sha256: assessmentSnapshotHash(input_snapshot), expected_versions: versions,
-      assessment_time: now, calculation_time: now, proposed_snapshot_identity: ref(mode === "VALUE" ? "AxisSnapshot" : "ScreeningResult", id),
+      assessment_time: now, calculation_time: now, proposed_snapshot_identity: ref("AxisSnapshot", id),
       reuse_candidate_refs: [], input_snapshot };
   }
-  const screened = evaluateV2(request("SCREENING"), config);
-  const archived = archiveSnapshotV2(request("VALUE"), config, build);
-  if (!screened.ok || !("triage" in screened) || !archived.ok || !("intra_axis_compatibility" in archived.result) || archived.result.mode !== "VALUE") {
+  const archived = archiveSnapshotV2(valueRequest(), config, build);
+  if (!archived.ok || !("intra_axis_compatibility" in archived.result) || archived.result.mode !== "VALUE") {
     throw new ApplicationError("V2_CALCULATION_FAILED", "Движок V2 не завершил расчёт.", 500);
   }
-  const screening: Screening = { priority: screened.triage, v1: screened.criteria[0].score, v2: screened.criteria[1].score, warnings: screened.warnings };
   // The archive's non-distributive Omit erases the axis-specific fields from its TypeScript type.
   type ValueResult = Extract<ReturnType<typeof evaluateV2>, { ok: true; mode: "VALUE" }>;
   const result = archived.result as typeof archived.result &
@@ -198,5 +197,5 @@ export function calculate(runtime: Awaited<ReturnType<typeof previewConfig>>, pr
     aggregate: aggregate && { knownCount: aggregate.known_count, knownSum: aggregate.known_sum, coverage: aggregate.coverage,
       range: [aggregate.range_min, aggregate.range_max], fullScore: aggregate.full_score },
   };
-  return { value, screening, archive: archived.archive };
+  return { value, archive: archived.archive };
 }

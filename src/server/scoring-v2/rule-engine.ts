@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { EvaluationBudget, KernelFailure } from "./arithmetic";
-import { bindAssessmentV2 } from "./binder";
+import { EvaluationBudget, KernelFailure, evaluateExactBinary } from "./arithmetic";
+import { bindAssessmentV2, validFactValue } from "./binder";
 import type { Truth } from "./confirmation-eligibility";
 import type { GateOutcome } from "./gate-outcomes";
 import { anyRef, codePointOrder, plain, refKey, sameRef, type TypedRef } from "./input-data";
+import { captureBinary64, decimalRational, decodeDecimal, encodeDecimal, encodeRational } from "./numeric";
 import { at, immutable } from "./model";
 import { choose, invariant, items, mappedScore, need, output, score } from "./rule-execution";
 import type { ValidatedRuntimeConfig } from "./validator";
@@ -418,6 +419,42 @@ function aggregate(scores: readonly (number | null)[]) {
     full_score: unknown === 0 ? sum : null };
 }
 
+function screeningTriage(config: ValidatedRuntimeConfig, v1: number | null, v2: number | null, budget: EvaluationBudget) {
+  const rule = ruleAt(config, "/methodology/screening/rules/SCREENING_TRIAGE_v2.0");
+  const branch = choose(rule.ir, { V1: v1, V2: v2 }, budget);
+  const triage = output(branch.selected);
+  if (triage !== "Insufficient Data" && triage !== "Priority A" && triage !== "Priority B" && triage !== "OTHER") {
+    return invariant("Invalid screening outcome.");
+  }
+  return { triage, trace: { rule_id: rule.id, outcome_pointer: branch.selected.sourcePath, conditions: branch.conditions } };
+}
+
+/** PRE-SCORE of a registry row, before an assessment context or qualified VALUE facts exist. */
+export function evaluateRegistryScreeningV2(config: ValidatedRuntimeConfig, annualInstances: number | null, hoursPerInstance: number | null) {
+  const budget = new EvaluationBudget();
+  const capture = (id: "V1" | "V2", name: string, value: number | null) => {
+    if (value === null || !Number.isFinite(value)) return null;
+    const descriptor = "#/criteria/" + id + "/inputs/" + name;
+    const encoded = encodeDecimal(captureBinary64(value));
+    return validFactValue(encoded, at(config.capture.value, descriptor), descriptor) ? encoded : null;
+  };
+  const frequency = capture("V1", "annual_instances", annualInstances);
+  const volume = capture("V2", "annual_instances", annualInstances);
+  const hours = capture("V2", "hours_per_instance", hoursPerInstance);
+  const product = volume && hours ? evaluateExactBinary(budget, "multiply",
+    decimalRational(decodeDecimal(volume)), decimalRational(decodeDecimal(hours))) : null;
+  const annual = product?.result ?? null;
+  if (typeof annual === "number") return invariant("Invalid annual labor output.");
+  const v1Rule = root(config, "V1"), v2Rule = root(config, "V2");
+  const v1Mapped = frequency ? mappedScore(v1Rule.ir, frequency, budget) : { value: null, pointer: null };
+  const v2Mapped = annual ? mappedScore(v2Rule.ir, encodeRational(annual), budget) : { value: null, pointer: null };
+  const v1 = v1Mapped.value, v2 = v2Mapped.value;
+  return { v1, v2, annualLabor: annual && encodeRational(annual), ...screeningTriage(config, v1, v2, budget),
+    criterionTrace: { v1: { rule_id: v1Rule.id, outcome_pointer: v1Mapped.pointer },
+      v2: { rule_id: v2Rule.id, outcome_pointer: v2Mapped.pointer } },
+    annualLaborTrace: product ? { rule_id: ruleAt(config, "/derivations/rules/DERIVE_ANNUAL_LABOR_HOURS_v2.0").id, ...product.trace } : null };
+}
+
 /**
  * Executes criterion rules at one evidence candidate stage. Returns diagnostics for composition
  * into a final axis result. This function is independent of publication and evidence-stage selection.
@@ -428,14 +465,8 @@ function evaluateCandidate(bound: Bound, config: ValidatedRuntimeConfig, stage: 
   if (mode === "SCREENING") {
     const v1 = evaluateValue(config, bound, "V1", "PRE_SCORE", budget);
     const v2 = evaluateValue(config, bound, "V2", "PRE_SCORE", budget);
-    const rule = ruleAt(config, "/methodology/screening/rules/SCREENING_TRIAGE_v2.0");
-    const branch = choose(rule.ir, { V1: v1.score, V2: v2.score }, budget);
-    const triage = output(branch.selected);
-    if (triage !== "Insufficient Data" && triage !== "Priority A" && triage !== "Priority B" && triage !== "OTHER") {
-      return invariant("Invalid screening outcome.");
-    }
-    return immutable({ ok: true as const, mode, ...identity, criteria: [v1, v2], triage,
-      trace: { rule_id: rule.id, outcome_pointer: branch.selected.sourcePath, conditions: branch.conditions } });
+    return immutable({ ok: true as const, mode, ...identity, criteria: [v1, v2],
+      ...screeningTriage(config, v1.score, v2.score, budget) });
   }
   if (mode === "VALUE") {
     const criteria = valueIds.map(id => evaluateValue(config, bound, id, stage, budget));

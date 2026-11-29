@@ -6,7 +6,8 @@ import { ArrowRight, BarChart3, ChevronLeft, ChevronRight, FileSpreadsheet, Laye
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Skeleton } from "@/shared/ui";
 import { PreviewFrame } from "./PreviewFrame";
-import { request, useRead } from "./Preview";
+import { SourceDrawer } from "@/features/source/SourceDrawer";
+import { RegistrySignals, request, useRead } from "./Preview";
 import type { HypothesisWorkspace, Opportunity, Screening, Workspace } from "./contract";
 import styles from "./workspace-preview.module.css";
 
@@ -24,6 +25,8 @@ function ScreeningMark({ screening }: { screening: Screening | null }) {
   return <div className={styles.screening}>
     <span className={styles.priority} data-tone={screening.priority === "Priority A" ? "green" : screening.priority === "Priority B" ? "blue" : "neutral"}>{priorities[screening.priority] ?? screening.priority}</span>
     <span>V1: {screening.v1 ?? "—"} · V2: {screening.v2 ?? "—"}</span>
+    {screening.criteria?.v1 && <small>V1: {screening.criteria.v1}</small>}
+    {screening.criteria?.v2 && <small>V2: {screening.criteria.v2}</small>}
   </div>;
 }
 function ValueMark({ value }: { value: Opportunity["value"] }) {
@@ -48,6 +51,7 @@ async function readDetails(rows: Row[], registryVersionId: string): Promise<Reco
 export function ProcessWorkspacePreview({ registry }: { registry: string | null }) {
   const read = useRead(() => request<Workspace>("ReadWorkspace", { registryVersionId: registry }), registry);
   const data = read.data?.registryVersionId === registry ? read.data : undefined;
+  const [source, setSource] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [priority, setPriority] = useState("all");
   const [sort, setSort] = useState("priority");
@@ -103,7 +107,7 @@ export function ProcessWorkspacePreview({ registry }: { registry: string | null 
               {visible.map(item => { const info = details.data?.[item.processId]; const issueCount = info?.data?.opportunity.process.dataQualityIssues.length; return <tr key={item.processId} data-selected={selected === item.processId}>
                 <td><input type="checkbox" aria-label={`Быстрый просмотр: ${item.processName}`} checked={selected === item.processId} onChange={event => event.target.checked ? open(item, event.currentTarget) : close()} /></td>
                 <th scope="row"><Button variant="quiet" className={styles.processName} aria-expanded={selected === item.processId} onClick={event => open(item, event.currentTarget)}>{item.processName}</Button><small title={item.sourceRef ?? undefined}>{item.officialProcessCode ?? item.sourceRef ?? item.processId}</small></th>
-                <td><ScreeningMark screening={item.screening} /></td><td><span className={styles.count} title={unavailable}><BarChart3 size={14} aria-hidden="true" />—</span></td>
+                <td><ScreeningMark screening={item.screening} /></td><td><span className={styles.count} title={item.registrySignals.map(signal => signal.value + " · " + signal.source.cell).join("; ") || "Нет данных в реестре"}><BarChart3 size={14} aria-hidden="true" />{item.registrySignals.length || "—"}</span></td>
                 <td><span className={styles.count} title={info?.error ?? (info?.data ? "Количество гипотез" : "Загрузка подробностей")}><Layers3 size={14} aria-hidden="true" />{info?.data?.hypotheses.length ?? "—"}</span></td>
                 <td><span className={styles.count} title={info?.error ?? "Замечания к качеству данных (не blocker и не конфликт)"} data-tone={issueCount && issueCount > 0 ? "warning" : "neutral"}>{issueCount === undefined ? "—" : issueCount ? `${issueCount} DQ` : "0 DQ"}</span></td>
                 <td><Link className={styles.rowAction} href={processHref(item.processId)}>Открыть процесс <ArrowRight size={13} aria-hidden="true" /></Link></td>
@@ -117,7 +121,7 @@ export function ProcessWorkspacePreview({ registry }: { registry: string | null 
           <header className={styles.previewHead}><div><h2 ref={heading} tabIndex={-1} id="quick-preview-title">{row.processName}</h2><p>ID: {row.officialProcessCode ?? row.processId}</p><p>{row.sourceRef}</p></div><Button variant="quiet" aria-label="Закрыть просмотр" onClick={close}><X size={18} /></Button></header>
           <div className={styles.previewContent}><h3>Краткая оценка</h3><div className={styles.metrics}><section><h3>Screening (V1/V2)</h3><ScreeningMark screening={detail?.data?.opportunity.screening ?? row.screening} /></section><section>{detail?.data ? <ValueMark value={detail.data.opportunity.value} /> : <><h3>VALUE (V1–V5)</h3><p className={styles.muted}>—</p></>}</section></div>
             {detail?.error || details.error ? <Alert retry={details.retry}>{detail?.error ?? details.error}</Alert> : !detail?.data ? <Skeleton label="Загрузка подробностей…" /> : <>
-              <section><h3>Возможности (Signals)</h3><p className={styles.muted}>{unavailable}.</p></section>
+              <section><h3>Возможности (Signals)</h3><RegistrySignals signals={row.registrySignals} onSource={setSource} /></section>
               <section><h3>Гипотезы улучшения ({detail.data.hypotheses.length})</h3>{detail.data.hypotheses.length ? <ul className={styles.hypotheses}>{detail.data.hypotheses.map(item => <li key={item.id}><Layers3 size={14} aria-hidden="true" /><Link href={processHref(row.processId) + "/hypotheses/" + encodeURIComponent(item.id)}>{item.title}</Link><span title="Версия гипотезы">{item.version}</span></li>)}</ul> : <p className={styles.muted}>Гипотезы пока не созданы.</p>}</section>
               <section><h3>Требует внимания</h3><div className={styles.attention}><div><strong>—</strong>Missing</div><div><strong>—</strong>Конфликт</div><div><strong>—</strong>Blocker</div></div><details><summary>Замечания к данным · {detail.data.opportunity.process.dataQualityIssues.length}</summary>{detail.data.opportunity.process.dataQualityIssues.map(issue => <p key={issue.id}>{issue.message}</p>)}</details></section>
             </>}
@@ -128,5 +132,6 @@ export function ProcessWorkspacePreview({ registry }: { registry: string | null 
       </div>
       <p className={styles.legend}>Screening — первичный приоритет, V1 и V2 показаны отдельно. VALUE — оценка процесса. DQ — замечания к качеству данных. «—» означает, что сведения недоступны, а не нулевое значение.</p>
     </>}
+    {source && <SourceDrawer key={source} sourceReferenceId={source} onClose={() => setSource(null)} />}
   </PreviewFrame>;
 }

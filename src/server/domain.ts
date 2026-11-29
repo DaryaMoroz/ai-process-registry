@@ -1,3 +1,4 @@
+import type { ScreeningRecord } from "@/v2/preview/contract";
 import type { ActiveScoreSnapshot, DataQualityIssueViewModel, FactStatus, ProcessCardView, RegistryProcessingView, SourceDetailsView, SourceType, Value } from "@/shared/contracts";
 import type { ParsedCell } from "./registry/parser";
 
@@ -60,6 +61,7 @@ export type ProcessRecord = {
   cardVersion: number; createdAt: string; analysisUnit: AnalysisUnit; facts: Fact[]; issues: DQIssue[];
   sourceReferences: SourceReference[]; attempts: ScoreAttempt[]; inputSnapshots: InputSnapshot[];
   scoreSnapshots: ScoreSnapshot[]; activeScoreSnapshotId: string | null;
+  previewScreening?: ScreeningRecord;
 };
 export type RegistryRecord = {
   view: RegistryProcessingView; createdAt: string; runId: string | null;

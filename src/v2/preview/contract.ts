@@ -10,7 +10,18 @@ export type Declaration = { owner: string; authority: string };
 export type Baseline = { from: string; through: string; population: string; caseUnit: string; declaration: Declaration };
 export type ManualInput = { field: ManualField; percent: string; source: string; declaration: Declaration | null };
 export type ManualFact = ManualInput & { id: string; recordedAt: string };
-export type Screening = { priority: string; v1: number | null; v2: number | null; warnings: readonly string[] };
+export const screeningFields = { annual_instances: "Случаев в год", hours_per_instance: "Человеко-часов на случай" } as const;
+export type ScreeningField = keyof typeof screeningFields;
+export type RegistrySource = { registryVersionId: string; file: string; sheet: string; row: number; cell: string; sourceReferenceId: string };
+export type ScreeningInput = { value: number | null; reason: string | null; source: RegistrySource | null };
+export type ScreeningCorrection = { field: ScreeningField; value: number; evidence: string; declaration: Declaration; role: "process_owner"; timestamp: string };
+export type Screening = { id: string; priority: string; v1: number | null; v2: number | null; warnings: readonly string[];
+  annualLabor: string | null; criteria: { v1: string | null; v2: string | null };
+  inputs: Record<ScreeningField, ScreeningInput>; correction: ScreeningCorrection | null;
+  provenance?: { methodologyVersion: string; configVersion: string; configHash: string; engineVersion: string; buildHash: string;
+    calculatedAt: string; mappingVersion: string; trace: unknown } };
+export type RegistrySignal = { criterion: ManualField; label: string; value: string; source: RegistrySource; kind: "direct" | "observation" };
+export type ScreeningRecord = { revisions: Screening[]; signals: RegistrySignal[]; signalsVersion?: 1 };
 export type Criterion = {
   id: string; score: number | null; rule: string; reasons: readonly string[]; missing: readonly string[];
   conflict: boolean; confirmedAbsence?: boolean; cells: string[]; evidence: string[];
@@ -23,6 +34,8 @@ export type Opportunity = {
   baseline: Baseline | null;
   manual: ManualFact[];
   screening: Screening | null;
+  screeningHistory: Screening[];
+  registrySignals: RegistrySignal[];
   value: {
     id: string; baselineId: string; assessmentTime: string; stage: string | null; compatibility: string;
     configHash: string; engineVersion: string; resultHash: string; criteria: Criterion[];
@@ -31,7 +44,7 @@ export type Opportunity = {
   history: { id: string; assessmentTime: string }[];
 };
 export type Workspace = Pick<RegistryProcessingView, "registryVersionId" | "fileName" | "selectedSheet" | "state"> & {
-  rows: (RegistryProcessingView["selectableProcesses"][number] & { screening: Screening | null })[];
+  rows: (RegistryProcessingView["selectableProcesses"][number] & { screening: Screening | null; registrySignals: RegistrySignal[] })[];
 };
 
 export const feasibilityNames = {

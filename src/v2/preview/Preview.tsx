@@ -1,12 +1,12 @@
 "use client";
 
 import { PreviewLink as Link } from "./navigation";
-import { ArrowLeft, ArrowRight, ChevronRight, Database, FileSpreadsheet, Info, Layers3, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight, Database, FileSpreadsheet, Layers3, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, Badge, Button, Card, Drawer, Skeleton } from "@/shared/ui";
 import { SourceDrawer, displayValue } from "@/features/source/SourceDrawer";
 import { errorMessage } from "@/shared/api";
-import { fields, type Criterion, type HypothesisWorkspace, type Opportunity, type Screening, type Workspace } from "./contract";
+import { fields, screeningFields, type Criterion, type HypothesisWorkspace, type Opportunity, type RegistrySignal, type Screening, type Workspace } from "./contract";
 import layout from "../workspace/workspace.module.css";
 import styles from "./preview.module.css";
 import { PreviewFrame } from "./PreviewFrame";
@@ -131,26 +131,38 @@ export function ValuePrimary({ result }: { result: NonNullable<Opportunity["valu
   </div>;
 }
 
-function Authority({ owner }: { owner: string }) {
+export function RegistrySignals({ signals, onSource }: { signals: RegistrySignal[]; onSource: (id: string) => void }) {
+  return <dl className={styles.sourceFacts}>{Object.entries(fields).map(([criterion, label]) => {
+    const entries = signals.filter(item => item.criterion === criterion);
+    return <div key={criterion}><dt>{criterion} · {label}</dt><dd>
+      {!entries.some(item => item.kind === "direct") && <p>Нет данных в реестре</p>}
+      {entries.map(item => <p key={item.source.sourceReferenceId}>{item.kind === "observation" ? "Наблюдение: " : ""}{item.value}{" "}
+        <Button variant="quiet" onClick={() => onSource(item.source.sourceReferenceId)}>Из реестра · {item.source.cell}</Button></p>)}
+    </dd></div>;
+  })}</dl>;
+}
+
+function Authority({ owner, purpose }: { owner: string; purpose?: "screening" }) {
   return <fieldset className={styles.authority}>
     <legend>Подтверждение в локальном Preview</legend>
-    <label>Имя владельца из реестра<input name="owner" placeholder={owner} maxLength={300} required /></label>
-    <label>Основание полномочий<input name="authority" placeholder="Реквизиты документа о полномочиях" maxLength={500} required /></label>
+    <label>{purpose === "screening" ? "Владелец, подтверждающий исправление" : "Имя владельца из реестра"}<input name="owner" placeholder={owner} maxLength={300} required /></label>
+    <label>{purpose === "screening" ? "Основание полномочий для исправления" : "Основание полномочий"}<input name="authority" placeholder="Реквизиты документа о полномочиях" maxLength={500} required /></label>
     <label className={styles.check}><input name="accepted" type="checkbox" required />
-      Подтверждаю полномочия владельца и применимость указанных данных к этому периоду и процессу.</label>
+      {purpose === "screening" ? "Подтверждаю исправление от имени владельца процесса." : "Подтверждаю полномочия владельца и применимость указанных данных к этому периоду и процессу."}</label>
   </fieldset>;
 }
 
 function DataForms({ view, busy, submit }: { view: Opportunity; busy: boolean;
   submit: (operation: string, payload: Record<string, unknown>) => Promise<boolean> }) {
   const [confirmed, setConfirmed] = useState(false);
-  const fromForm = (operation: "SetBaseline" | "AddFact") => async (event: FormEvent<HTMLFormElement>) => {
+  const fromForm = (operation: "SetBaseline" | "AddFact" | "CorrectScreening") => async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form));
     const { owner, authority, accepted, ...input } = values;
     const declaration = accepted ? { owner, authority, accepted: true } : null;
-    const success = await submit(operation, { [operation === "SetBaseline" ? "baseline" : "fact"]: { ...input, declaration } });
+    const key = operation === "SetBaseline" ? "baseline" : operation === "CorrectScreening" ? "correction" : "fact";
+    const success = await submit(operation, { [key]: { ...input, declaration } });
     if (success && operation === "AddFact") { form.reset(); setConfirmed(false); }
   };
   return <>
@@ -158,7 +170,7 @@ function DataForms({ view, busy, submit }: { view: Opportunity; busy: boolean;
       {view.baseline ? <p>{view.baseline.from} — {view.baseline.through} · {view.baseline.population} · {view.baseline.caseUnit}</p> :
         !view.owner ? <p>В реестре отсутствует имя владельца процесса.</p> :
           <form className={styles.form} onSubmit={fromForm("SetBaseline")}>
-            <p>Подтвердите период и применимость годовой частоты и человеко-часов из выбранной строки Excel.</p>
+            <p>Подтвердите контекст для расчёта VALUE. Частоту и человеко-часы приложение возьмёт из Excel, если эти значения заполнены и допустимы.</p>
             <div className={styles.fields}><label>Начало периода<input type="date" name="from" required /></label>
               <label>Конец периода<input type="date" name="through" required /></label>
               <label>Совокупность<input name="population" maxLength={200} required /></label>
@@ -180,6 +192,15 @@ function DataForms({ view, busy, submit }: { view: Opportunity; busy: boolean;
     {view.manual.length > 0 && <ul className={styles.manual}>{view.manual.map(item => <li key={item.id}>
       <strong>{item.field} · {item.percent}%</strong>{" "}<Badge>{item.declaration ? "Подтверждено в Preview" : "Кандидат"}</Badge><p>{item.source}</p>
     </li>)}</ul>}</Card>
+    {view.owner && view.screening?.id && <Card><h2>Исправить данные скрининга</h2>
+      <form className={styles.form} onSubmit={fromForm("CorrectScreening")}>
+        <label>Показатель скрининга<select name="field">{Object.entries(screeningFields).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <label>Новое значение<input name="value" inputMode="decimal" maxLength={32} required /></label>
+        <label>Источник исправления<textarea name="evidence" maxLength={1500} required /></label>
+        <Authority owner={view.owner} purpose="screening" />
+        <Button type="submit" disabled={busy}>Подтвердить и пересчитать скрининг</Button>
+      </form>
+    </Card>}
   </>;
 }
 
@@ -199,7 +220,7 @@ export function PreviewOpportunity({ id, snapshot, initialTab }: { id: string; s
     if (busy || snapshot) return false;
     setBusy(true); setError(null);
     try {
-      const next = await request<Opportunity>(operation, { processId: id, expectedSnapshot: current?.id ?? null, ...payload });
+      const next = await request<Opportunity>(operation, { processId: id, expectedSnapshot: current?.id ?? null, expectedScreening: view?.screening?.id ?? null, ...payload });
       setLatest(next); setTab("opportunity"); return true;
     } catch (failure) { setError(errorMessage(failure)); return false; }
     finally { setBusy(false); }
@@ -233,8 +254,17 @@ export function PreviewOpportunity({ id, snapshot, initialTab }: { id: string; s
           <section className={opportunity.panel}><h2>Скрининг (V1 / V2)</h2><div className={opportunity.screeningGrid}>
             <div>{(["V1", "V2"] as const).map(key => <div className={opportunity.screeningRow} key={key}><span className={opportunity.key}>{key}</span><span>{names[key]}</span><span className={opportunity.scoreCell} data-known={view.screening?.[key === "V1" ? "v1" : "v2"] != null}>{view.screening?.[key === "V1" ? "v1" : "v2"] ?? "—"}{view.screening?.[key === "V1" ? "v1" : "v2"] != null ? " / 5" : ""}</span></div>)}</div>
             <div className={opportunity.priority}><h3>Итог скрининга</h3><span className={opportunity.priorityBadge} data-priority={view.screening?.priority ?? "none"}>{view.screening ? priorityLabels[view.screening.priority] ?? view.screening.priority : "Ожидает расчёта"}</span><p className={opportunity.muted}>Первичный отбор, не VALUE</p></div>
-          </div>{view.screening?.warnings.length ? <p className={opportunity.notice}>Проверьте, что трудоёмкость отражает активные человеко-часы.</p> : null}</section>
-          <section className={opportunity.panel}><h2>Сигналы возможности (Opportunity Signals)</h2><div className={opportunity.unavailable}><Info size={18} aria-hidden="true" /><div><strong>Нет данных от Backend</strong><p>Отдельные сигналы возможностей пока не предоставляются текущим API.</p></div></div></section>
+          </div>{view.screening?.criteria && <ul>{(["v1", "v2"] as const).map(key => view.screening?.criteria[key] &&
+              <li key={key}>{key.toUpperCase()}: {view.screening.criteria[key]}</li>)}</ul>}
+            {view.screening?.inputs && <dl>{Object.entries(view.screening.inputs).map(([key, input]) => <div key={key}>
+              <dt>{screeningFields[key as keyof typeof screeningFields]}</dt><dd>{input.value ?? "—"}{" "}
+              {input.source ? <Button variant="quiet" onClick={() => setSource(input.source!.sourceReferenceId)}>Из реестра · {input.source.cell}</Button> : "Уточнение владельца"}</dd>
+            </div>)}</dl>}
+            {view.screening?.annualLabor !== null && view.screening?.annualLabor !== undefined && <p>Годовая трудоёмкость: {view.screening.annualLabor} чел.-ч</p>}
+            {view.screening?.warnings.length ? <p className={opportunity.notice}>Проверьте, что трудоёмкость отражает активные человеко-часы.</p> : null}</section>
+          <section className={opportunity.panel}><h2>Сигналы возможности (Opportunity Signals)</h2>
+            <RegistrySignals signals={view.registrySignals} onSource={setSource} />
+          </section>
         </div>
         <div className={opportunity.valueGrid}>
           <section className={opportunity.panel}><div className={opportunity.sectionHead}><h2>Ценность процесса (Process Value Baseline)</h2><span className={opportunity.techLabel}>Методика V2 · детерминированный расчёт</span></div>
@@ -281,6 +311,15 @@ export function PreviewOpportunity({ id, snapshot, initialTab }: { id: string; s
           "Базовый сценарий": current.baselineId, "Единица анализа": view.unitId, "Движок": current.engineVersion,
           "SHA-256 конфигурации": current.configHash, "Хеш результата": current.resultHash,
         }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>)}</dl>}
+        <h3>История скрининга</h3>
+        <ul>{view.screeningHistory.map((item, index) => <li key={item.id}>
+          {index === 0 ? "Из реестра" : "Уточнение владельца"} · V1: {item.v1 ?? "—"} · V2: {item.v2 ?? "—"}
+          {index === 0 && item.inputs && <p>{screeningFields.annual_instances}: {item.inputs.annual_instances.value ?? "—"}
+            {" · "}{screeningFields.hours_per_instance}: {item.inputs.hours_per_instance.value ?? "—"}</p>}
+          {item.correction && <p>{screeningFields[item.correction.field]}: {item.correction.value} · {item.correction.evidence}
+            {" · "}{item.correction.declaration.owner} · {item.correction.declaration.authority}
+            {" · "}{new Date(item.correction.timestamp).toLocaleString("ru", { timeZone: "Europe/Moscow" })}</p>}
+        </li>)}</ul>
         {view.history.length ? <ul className={styles.history}>{[...view.history].reverse().map(item => <li key={item.id}>
           <Link href={"/processes/" + id + "?baseline=" + item.id}>{new Date(item.assessmentTime).toLocaleString("ru", { timeZone: "Europe/Moscow" })} · {item.id.slice(0, 8)}</Link>
         </li>)}</ul> : <p>Снимков расчёта пока нет.</p>}</Card>}

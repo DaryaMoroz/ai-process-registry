@@ -1,6 +1,6 @@
 import { previewEnabled } from "@/v2/preview/contract";
 import { ApplicationError, safeError } from "@/server/errors";
-import { checkedId, object, readOpportunity, readWorkspace, recalculate } from "@/server/preview/service";
+import { checkedId, correctScreening, object, readOpportunity, readScreenedOpportunity, readWorkspace, recalculate } from "@/server/preview/service";
 import { loopbackOrigin } from "@/server/preview/origin";
 import { hypothesisOperation } from "@/server/preview/hypotheses";
 import { configuredHypothesisProvider, generateHypotheses } from "@/server/preview/hypothesis-generation";
@@ -32,8 +32,11 @@ export async function POST(request: Request) {
       case "AddFeasibilityFact":
       case "ConfirmFeasibilityFact":
       case "CalculateFeasibility": return json(await hypothesisOperation(checkedId(data.processId), data));
-      case "ReadWorkspace": return json(readWorkspace(checkedId(data.registryVersionId)));
-      case "ReadOpportunity": return json(readOpportunity(checkedId(data.processId), data.snapshot === undefined ? undefined : checkedId(data.snapshot)));
+      case "ReadWorkspace": return json(await readWorkspace(checkedId(data.registryVersionId)));
+      case "ReadOpportunity": return json(await readScreenedOpportunity(checkedId(data.processId), data.snapshot === undefined ? undefined : checkedId(data.snapshot)));
+      case "CorrectScreening":
+        if (body.length > 8192) throw new ApplicationError("PREVIEW_INPUT_TOO_LARGE", "Запрос слишком велик.", 413);
+        return json(await correctScreening(checkedId(data.processId), data));
       case "Calculate":
       case "SetBaseline":
       case "AddFact":

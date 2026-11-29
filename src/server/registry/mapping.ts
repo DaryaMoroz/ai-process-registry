@@ -111,7 +111,17 @@ export function classify(cells: SourceCell[]): { type: RowType; evidence: string
   return { type: "UNKNOWN", evidence: cells.filter(hasContent).map(c => c.coordinate) };
 }
 
-export function mapSheet(sheet: ParsedSheet, versionId: string, fileName: string, now: string, limits: RegistryLimits = REGISTRY_LIMITS): { rows: SourceRow[]; processes: ProcessRecord[]; issues: DQIssue[]; sources: SourceReference[] } {
+/** Restore only supplemental header metadata; preserve saved rows, identities and normalized facts. */
+export function restoreExtraHeaders(rows: SourceRow[], sheet: ParsedSheet): void {
+  const { headerRow } = headers(sheet);
+  const labels = new Map((sheet.rows[headerRow] ?? []).filter(cell => typeof cell.literalValue === "string")
+    .map(cell => [cell.columnLetter, String(cell.literalValue).trim()]));
+  for (const row of rows) for (const cell of row.cells) {
+    if (cell.canonicalField === "unmapped" && !cell.officialHeader) cell.officialHeader = labels.get(cell.columnLetter) ?? "";
+  }
+}
+
+export function mapSheet(sheet: ParsedSheet, versionId: string, fileName: string, now: string, limits: RegistryLimits = REGISTRY_LIMITS, retainExtraHeaders = false): { rows: SourceRow[]; processes: ProcessRecord[]; issues: DQIssue[]; sources: SourceReference[] } {
   const { headerRow, mappings, officialHeaders } = headers(sheet);
   const lastRow = Object.entries(sheet.rows).reduce((last, [row, cells]) => Number(row) > headerRow && cells.some(c => mappings.has(c.columnLetter) && hasContent(c)) ? Math.max(last, Number(row)) : last, headerRow);
   // Bound the analytical expansion before allocating any SourceRow/SourceReference, even for tiny sparse ZIPs.
@@ -148,7 +158,7 @@ export function mapSheet(sheet: ParsedSheet, versionId: string, fileName: string
     }
     // Retain extra data without allowing it to extend the official table or enter scoring.
     for (const extra of parsed.filter(c => !mappings.has(c.columnLetter) && hasContent(c))) {
-      const retained: SourceCell = { ...extra, sourceCellId: `${id}:${extra.columnLetter}`, sourceRowId: id, canonicalField: "unmapped", officialHeader: "", normalizedValue: null, normalizationStatus: "UNMAPPED", mappingVersion: PROFILE.version };
+      const retained: SourceCell = { ...extra, sourceCellId: `${id}:${extra.columnLetter}`, sourceRowId: id, canonicalField: "unmapped", officialHeader: retainExtraHeaders ? String(sheet.rows[headerRow]?.find(cell => cell.columnLetter === extra.columnLetter)?.literalValue ?? "").trim() : "", normalizedValue: null, normalizationStatus: "UNMAPPED", mappingVersion: PROFILE.version };
       cells.push(retained); add("UNMAPPED_COLUMN_WITH_DATA", retained);
       sources.push({ sourceReferenceId: retained.sourceCellId, sourceType: "registry", factStatus: null, sourceName: fileName, sheet: sheet.name, row: rowNumber, coordinate: extra.coordinate, excerptOrValue: extra.rawValue });
     }

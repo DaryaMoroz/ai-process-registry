@@ -202,7 +202,7 @@ function matchingVersions(config: ValidatedRuntimeConfig, value: Checked<typeof 
     && value.input_contract_version === inputVersion && value.canonicalization_version === canonicalization;
 }
 
-function validFactValue(value: Fact["value"], descriptor: ReturnType<typeof at>, descriptorRef: string): boolean {
+export function validFactValue(value: Fact["value"], descriptor: ReturnType<typeof at>, descriptorRef: string): boolean {
   if (!record(descriptor) || value === null) return false;
   const domain = descriptor.domain;
   if (record(domain) && (domain.type === "collection" || domain.type === "qualified_record")) return f5Structured(descriptorRef) ? f5Schemas[descriptorRef](value) : f4Structured(descriptorRef) ? f4Schemas[descriptorRef](value) : f3Structured(descriptorRef) ? f3Schemas[descriptorRef](value) : f2Structured(descriptorRef) ? f2Schemas[descriptorRef](value) : isF1StructuredValue(descriptorRef, value);

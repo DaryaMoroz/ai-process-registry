@@ -1,3 +1,4 @@
+import { previewEnabled } from "@/v2/preview/contract";
 import { after } from "next/server";
 import { service } from "@/server/runtime";
 import { ApplicationError, safeError } from "@/server/errors";
@@ -33,7 +34,20 @@ export async function POST(request: Request) {
     switch (string(data, "operation")) {
       case "SelectSheetForProcessing": {
         const id = string(data, "registryVersionId");
-        const result = service().selectSheet(id, string(data, "sheetName"));
+        const sheet = string(data, "sheetName");
+        if (previewEnabled()) {
+          const [{ previewConfig }, { refreshScreening }] = await Promise.all([
+            import("@/server/preview/scoring"), import("@/server/preview/screening"),
+          ]);
+          // Load the package before accepting the processing job.
+          const scoring = await previewConfig();
+          const result = service().selectSheet(id, sheet);
+          after(() => service().processSheet(id, result.runId, (process, row, registry) => {
+            process.previewScreening = refreshScreening(scoring, row, registry, process);
+          }));
+          return json(result.view);
+        }
+        const result = service().selectSheet(id, sheet);
         after(() => service().processSheet(id, result.runId));
         return json(result.view);
       }

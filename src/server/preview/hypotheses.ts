@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Confirmation, FeasibilityFact, HypothesisAssessment, HypothesisSummary, HypothesisWorkspace, Scope } from "@/v2/preview/contract";
+import type { Confirmation, FeasibilityFact, HypothesisAssessment, HypothesisSummary, HypothesisWorkspace, Opportunity, Scope } from "@/v2/preview/contract";
 import { ApplicationError } from "../errors";
 import { badInput, calculateFeasibility, inputCatalog } from "./feasibility";
 import { previewConfig } from "./scoring";
-import { checkedId, date, directory, field, object, read, readOpportunity } from "./service";
+import { checkedId, date, directory, field, object, read, readOpportunity, readScreenedOpportunity } from "./service";
 
 type History = HypothesisAssessment["history"];
 type Entry = { summary: HypothesisSummary; revision: string; facts: FeasibilityFact[]; history: History; valueId: string | null; stale: boolean };
-type Saved = Pick<Entry, "summary" | "facts" | "valueId">;
+type Saved = Pick<Entry, "summary" | "facts" | "valueId"> & {
+  screening?: Opportunity["screening"]; screeningHistory?: Opportunity["screeningHistory"] };
 const listFile = (id: string) => path.join(directory(id), "hypotheses.json");
 const entries = (id: string) => read<Entry[]>(listFile(id)) ?? [];
 const scopeFields = ["includedActions", "excludedActions", "includedStages", "excludedStages", "includedCases", "excludedCases", "systems", "organizations"] as const;
@@ -54,7 +55,7 @@ export function parseConfirmation(raw: unknown, roles: Record<string, string[]>,
 
 export async function hypothesisOperation(processId: string, command: Record<string, unknown>): Promise<HypothesisWorkspace | HypothesisAssessment> {
   const runtime = command.operation === "ReadHypotheses" || command.operation === "CreateHypothesis" ? null : await previewConfig();
-  const opportunity = readOpportunity(processId);
+  const opportunity = await readScreenedOpportunity(processId);
   const list = entries(processId);
   if (command.operation === "CreateHypothesis") {
     const title = field(command.title, "Название", 200);
@@ -73,10 +74,14 @@ export async function hypothesisOperation(processId: string, command: Record<str
   const catalog = inputCatalog(runtime);
   const folder = path.join(directory(processId), id);
   const current = entry.summary;
-  const response = (saved: Saved, historical: boolean): HypothesisAssessment => ({
-    opportunity: historical && saved.valueId ? readOpportunity(processId, saved.valueId) : historical ? { ...opportunity, value: null } : opportunity,
-    hypothesis: saved.summary, facts: saved.facts, revision: entry.revision, inputs: catalog, history: entry.history, historical, stale: !historical && entry.stale,
-  });
+  const response = (saved: Saved, historical: boolean): HypothesisAssessment => {
+    const base = historical && saved.valueId ? readOpportunity(processId, saved.valueId) : historical ? { ...opportunity, value: null } : opportunity;
+    const historicalScreening = !historical ? base.screening : Object.hasOwn(saved, "screening")
+      ? saved.screening ?? null : saved.valueId ? base.screening : null;
+    const historicalHistory = !historical ? base.screeningHistory : saved.screeningHistory ?? (historicalScreening ? [historicalScreening] : []);
+    return { opportunity: { ...base, screening: historicalScreening, screeningHistory: historicalHistory },
+      hypothesis: saved.summary, facts: saved.facts, revision: entry.revision, inputs: catalog, history: entry.history, historical, stale: !historical && entry.stale };
+  };
 
   if (command.operation === "ReadHypothesis") {
     const scopeId = command.scope === undefined ? undefined : checkedId(command.scope);
@@ -131,7 +136,8 @@ export async function hypothesisOperation(processId: string, command: Record<str
       entry.valueId = opportunity.value?.id ?? null;
       entry.stale = false;
       const { id: snapshot, assessmentTime } = calculation.result;
-      write(path.join(folder, snapshot + ".json"), { summary: current, facts: entry.facts, valueId: entry.valueId, archive: calculation.archive }, true);
+      write(path.join(folder, snapshot + ".json"), { summary: current, facts: entry.facts, valueId: entry.valueId,
+        screening: opportunity.screening, screeningHistory: opportunity.screeningHistory, archive: calculation.archive }, true);
       entry.history.push({ id: snapshot, assessmentTime, scopeId: current.scope.id });
     }
     if (command.operation !== "CalculateFeasibility") calculateFeasibility(runtime, process, current, current.scope, entry.facts, false);
