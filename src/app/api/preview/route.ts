@@ -3,7 +3,7 @@ import { ApplicationError, safeError } from "@/server/errors";
 import { checkedId, correctScreening, object, readOpportunity, readScreenedOpportunity, readWorkspace, recalculate } from "@/server/preview/service";
 import { loopbackOrigin } from "@/server/preview/origin";
 import { hypothesisOperation } from "@/server/preview/hypotheses";
-import { configuredHypothesisProvider, generateHypotheses } from "@/server/preview/hypothesis-generation";
+import { approvedHypothesisPatterns, configuredHypothesisProvider, generateHypotheses } from "@/server/preview/hypothesis-generation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     switch (data.operation) {
       case "GenerateHypotheses": {
         const opportunity = readOpportunity(checkedId(data.processId));
-        const approved = new Set((process.env.REGISTRY_HYP_APPROVED_PATTERNS ?? "").split(",").map(id => id.trim()));
+        const approved = approvedHypothesisPatterns();
         return json(await generateHypotheses(opportunity.process, approved, configuredHypothesisProvider));
       }
       case "ReadHypotheses":

@@ -3,6 +3,7 @@
 import { PreviewLink as Link } from "./navigation";
 import { ChevronRight, ExternalLink, Plus, Search, Workflow } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { SourceDrawer } from "@/features/source/SourceDrawer";
 import { errorMessage } from "@/shared/api";
 import { Alert, Badge, Button, Card, Drawer, Skeleton } from "@/shared/ui";
 import { feasibilityNames, type FeasibilityFact, type FeasibilityInput, type FeasibilityResult, type HypothesisAssessment, type HypothesisGeneration, type HypothesisWorkspace, type Scope } from "./contract";
@@ -69,6 +70,7 @@ export function PreviewHypotheses({ processId }: { processId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [generated, setGenerated] = useState<HypothesisGeneration>();
+  const [source, setSource] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [availability, setAvailability] = useState("all");
   const [version, setVersion] = useState("all");
@@ -138,22 +140,28 @@ export function PreviewHypotheses({ processId }: { processId: string }) {
         </section>
       </>}
     </div>
-    {creating && <Drawer title="Создать гипотезу" onClose={() => { if (!busy) setCreating(false); }}>
+    {source && <SourceDrawer key={source} sourceReferenceId={source} onClose={() => setSource(null)} />}
+    {creating && !source && <Drawer title="Создать гипотезу" onClose={() => { if (!busy) setCreating(false); }}>
       {error && <Alert>{error}</Alert>}
       <Button variant="secondary" onClick={generate} disabled={busy}>Сформировать варианты</Button>
       {busy && <p role="status">Выполняется запрос…</p>}
       {generated?.status === "NO_APPROVED_PATTERNS" && <p role="status">Для генерации пока нет допущенных паттернов.</p>}
       {generated?.status === "NO_MATCH" && <p role="status">Для данных этого процесса подходящих вариантов не найдено.</p>}
+      {!!generated?.guidance?.length && <ul>{generated.guidance.map(tip => <li key={tip}>{tip}</li>)}</ul>}
       {generated?.status === "GENERATED" && <section aria-label="Предложенные гипотезы">
         <h3>Кандидаты для проверки (L0)</h3>
+        {generated.selection === "LOCAL" && <p role="status">Подобран локально. {generated.providerMessage}</p>}
         {generated.hypotheses.map(item => <article key={item.knowledge.patternId}>
           <h4>{item.title}</h4>
           <dl>
             <dt>Возможная проблема</dt><dd>{item.problem}</dd>
             <dt>Предлагаемое улучшение</dt><dd>{item.improvement}</dd>
             <dt>Обоснование</dt><dd>Условие применимости: {item.rationale}</dd>
-            <dt>Факт из реестра</dt><dd>{item.evidence.label}: «{item.evidence.value}» ({registry?.fileName}, {registry?.sheetName}, строка {registry?.rowNumber})</dd>
-            <dt>Потенциальный эффект</dt><dd>{item.potentialEffect}</dd>
+            <dt>Факт из реестра</dt><dd>{item.evidence.label}: «{item.evidence.value}» ({registry?.fileName}, {registry?.sheetName}, строка {registry?.rowNumber})
+              {item.evidence.sourceReferenceIds.map((id, index) => <Button key={id} variant="quiet" onClick={() => setSource(id)}>
+                Ячейка Excel{item.evidence.sourceReferenceIds.length > 1 ? " " + (index + 1) : ""}
+              </Button>)}</dd>
+            <dt>Потенциальный эффект</dt><dd>{item.potentialEffect} Эффект требует проверки на данных процесса.</dd>
             <dt>Источник знания</dt><dd>{item.knowledge.patternId} · {item.knowledge.catalog}</dd>
             <dt>Недостающие данные</dt><dd><ul>{item.missingData.map((data, index) => <li key={index}>{data}</li>)}</ul></dd>
           </dl>

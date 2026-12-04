@@ -72,6 +72,9 @@ export type GeneratedHypothesis = {
 export type HypothesisGeneration = {
   status: "GENERATED" | "NO_MATCH" | "NO_APPROVED_PATTERNS";
   hypotheses: GeneratedHypothesis[];
+  selection?: "LOCAL";
+  providerMessage?: string;
+  guidance?: string[];
 };
 export type HypothesisAssessment = { opportunity: Opportunity; hypothesis: HypothesisSummary; revision: string;
   facts: FeasibilityFact[]; inputs: FeasibilityInput[]; historical: boolean; stale: boolean;
